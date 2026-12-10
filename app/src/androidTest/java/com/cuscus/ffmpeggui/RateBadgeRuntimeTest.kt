@@ -50,23 +50,35 @@ class RateBadgeRuntimeTest {
         return uri
     }
 
-    /** Is the badge on screen right now? One indexed lookup, no tree walk. */
-    private fun badgeShown(): Boolean =
-        ui.rootInActiveWindow?.findAccessibilityNodeInfosByText("Skipping frames")?.isNotEmpty() == true
+    /**
+     * The nodes showing [text], looked up in every window the app owns. The
+     * indexed search is what makes this fast enough to watch a badge that comes
+     * and goes; the app's own window is not always the one reported as active, so
+     * every window is asked, not only that one.
+     */
+    private fun nodesWith(text: String): List<android.view.accessibility.AccessibilityNodeInfo> {
+        val out = mutableListOf<android.view.accessibility.AccessibilityNodeInfo>()
+        ui.windows.forEach { w -> w.root?.findAccessibilityNodeInfosByText(text)?.let { out += it } }
+        ui.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.let { out += it }
+        return out
+    }
 
-    /** Where the playhead is, read from the two times the editor shows. */
-    private fun position(): String {
-        val nodes = ui.rootInActiveWindow?.findAccessibilityNodeInfosByText("00:") ?: return "?"
-        val times = nodes.mapNotNull { it.text?.toString() }
+    /** Is the badge on screen right now? */
+    private fun badgeShown(): Boolean = nodesWith("Skipping frames").any { it.isVisibleToUser }
+
+    /** The playhead's own time in seconds, from the two times the editor shows. */
+    private fun positionSeconds(): Double? {
+        val times = nodesWith("00:").mapNotNull { it.text?.toString() }
             .mapNotNull { Regex("(\\d{1,2}):(\\d{2})\\.(\\d)").find(it) }
-            .map { "${it.groupValues[1]}:${it.groupValues[2]}.${it.groupValues[3]}" }
+            .map { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() + it.groupValues[3].toInt() / 10.0 }
             .distinct()
-        return times.joinToString("/")
+        if (times.isEmpty()) return null
+        return times.min()
     }
 
     /** Taps the rate pill labelled [label] where it is actually on screen. */
     private fun tapRate(label: String): Boolean {
-        val nodes = ui.rootInActiveWindow?.findAccessibilityNodeInfosByText(label) ?: return false
+        val nodes = nodesWith(label)
         val pill = nodes.firstOrNull { it.isVisibleToUser && it.text?.toString() == label } ?: return false
         var node: android.view.accessibility.AccessibilityNodeInfo? = pill
         while (node != null && !node.isClickable) node = node.parent
@@ -110,28 +122,38 @@ class RateBadgeRuntimeTest {
             var seenAt = -1
             var goneAt = -1
             var pickedLowerAt = -1
+            var shots = 0
             val samples = mutableListOf<String>()
-            // A screenshot on every pass through the loop, named for the badge's
-            // state at that moment: the pictures are the evidence, and a state that
-            // is only in the log is not evidence.
-            for (second in 1..12) {
+            // The loop runs on the playhead, not on the clock: 4K on one core shows
+            // about a second of picture every eight seconds, so a fixed number of
+            // passes can end while the clip has barely started, which is what the
+            // first attempt did. Every other pass keeps a screenshot, named for what
+            // the badge was doing at that moment: a state that is only in the log is
+            // not evidence.
+            for (pass in 1..80) {
                 val shown = badgeShown()
-                val at = position()
-                val name = "play-" + "%02d".format(second) + "-" + (if (shown) "badge" else "none")
-                log("${second}s badge=$shown at=$at shot=$name")
-                samples += "${second}s badge=$shown at=$at"
-                ShellShot.take(name)
-                if (shown && seenAt < 0) seenAt = second
-                if (!shown && seenAt > 0 && goneAt < 0) goneAt = second
+                val at = positionSeconds()
+                val name = "play-" + "%02d".format(pass) + "-" + (if (shown) "badge" else "none")
+                log("${pass} badge=$shown at=$at")
+                samples += "${pass}: badge=$shown at=$at"
+                if (pass % 2 == 1 && shots < 22) {
+                    shots++
+                    ShellShot.take(name)
+                }
+                if (shown && seenAt < 0) seenAt = pass
+                if (!shown && seenAt > 0 && goneAt < 0) goneAt = pass
                 // A person watching the badge would turn the rate down. Done once,
                 // after the badge has been up on two looks in a row.
-                if (shown && pickedLowerAt < 0 && seenAt > 0 && second >= seenAt + 1) {
-                    pickedLowerAt = second
+                if (shown && pickedLowerAt < 0 && seenAt > 0 && pass >= seenAt + 1) {
+                    pickedLowerAt = pass
                     log("picking 15 while the badge is up")
                     assertTrue("could not tap the 15 rate", tapRate("15"))
                     Thread.sleep(1_500)
                     ShellShot.take("rate-15-picked")
                 }
+                // Far enough into the clip that the badge has had its chance, and
+                // far enough that a clip end cannot be mistaken for a recovery.
+                if ((at ?: 0.0) >= 16.0) break
             }
 
             // Two looks at the picture at his own number, a second and a half apart:
