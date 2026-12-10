@@ -19,6 +19,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.image.ImageOutput
 import com.cuscus.ffmpeggui.core.audio.AudioStage
+import com.cuscus.ffmpeggui.core.preview.Cadence
 import com.cuscus.ffmpeggui.core.preview.PreviewSession
 import com.cuscus.ffmpeggui.core.preview.PreviewTimeline
 import com.cuscus.ffmpeggui.core.preview.SessionClip
@@ -274,6 +275,13 @@ class EditorPreviewPlayer(context: Context) {
             )
         }
     }
+
+    /** Automatic, or the number he picked: the session aims for what it is told. */
+    var cadence: Cadence
+        get() = session.cadence
+        set(value) {
+            session.cadence = value
+        }
 
     /** The rate the preview is holding now, in frames a second. */
     val frameRate: Float get() = session.frameRate

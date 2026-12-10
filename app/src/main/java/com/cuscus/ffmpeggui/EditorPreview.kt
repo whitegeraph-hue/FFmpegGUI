@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -132,6 +133,7 @@ import com.cuscus.ffmpeggui.core.model.LayerBlend
 import com.cuscus.ffmpeggui.core.model.VideoPlacement
 import com.cuscus.ffmpeggui.core.model.StackSlot
 import com.cuscus.ffmpeggui.core.model.stackOrder
+import com.cuscus.ffmpeggui.core.preview.Cadence
 import com.cuscus.ffmpeggui.core.preview.SnapBox
 import com.cuscus.ffmpeggui.core.preview.ReversedSoundRequest
 import com.cuscus.ffmpeggui.core.preview.StemBundle
@@ -238,6 +240,12 @@ class PreviewPlayback {
     val snapshot = mutableStateOf(PreviewSnapshot())
     /** Position inside the playing clips (see [PreviewSnapshot.mediaMs]). */
     val playheadMs = mutableLongStateOf(0L)
+    /** The rate the preview is holding now, in frames a second. */
+    val frameRate = mutableFloatStateOf(0f)
+    /** True while the preview is skipping frames to stay in time with the sound. */
+    val skippingFrames = mutableStateOf(false)
+    /** Automatic, or the number he picked (see [Cadence]). */
+    val cadence = mutableStateOf<Cadence>(Cadence.Automatic)
 }
 
 @Composable
@@ -454,6 +462,8 @@ fun PreviewContainer(
         }
     }
     LaunchedEffect(isPlaying) { if (isPlaying) player.play() else player.pause() }
+    // Automatic, or his own number: the session aims for what he picked.
+    LaunchedEffect(playback.cadence.value) { player.cadence = playback.cadence.value }
     // The final sound's effects, heard on every player; none where the export applies no filter.
     val finalSound = if (filtersApply && outputHasAudio) audioEffects else AudioEffects.NONE
     LaunchedEffect(finalSound) {
@@ -476,6 +486,8 @@ fun PreviewContainer(
             val current = player.tick()
             snapshot.value = current
             playback.playheadMs.longValue = current.playheadMs
+            playback.frameRate.floatValue = player.frameRate
+            playback.skippingFrames.value = player.previewDegraded
         }
     }
     // The media notification, through which the preview keeps playing in the background.
@@ -990,6 +1002,10 @@ fun PreviewContainer(
                 onOpenDenoise = onOpenDenoise,
                 stabilizing = stabilizing && filtersApply,
                 onOpenStabilize = onOpenStabilize,
+            )
+            PreviewRate(
+                playback = playback,
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
             )
         }
     }
@@ -2886,6 +2902,87 @@ private fun StatusBadges(
         ) {
             StabilizeBadge(playing = playing, onOpen = onOpenStabilize)
         }
+    }
+}
+
+/**
+ * The preview's own rate, where it can be seen: a word about it when frames are being
+ * skipped to stay in time with the sound, and the rate it aims for beside it, automatic
+ * or his own number. Both sit on the picture, so what he is looking at and what the
+ * preview is managing are in one place.
+ */
+@Composable
+private fun PreviewRate(
+    playback: PreviewPlayback,
+    modifier: Modifier = Modifier,
+) {
+    val glass = Color.Black.copy(alpha = 0.6f)
+    val motion = MaterialTheme.motionScheme
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        AnimatedVisibility(
+            visible = playback.skippingFrames.value,
+            enter = scaleIn(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
+            exit = scaleOut(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+        ) {
+            Surface(color = glass, shape = CircleShape) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Sync,
+                        contentDescription = null,
+                        modifier = Modifier.size(12.dp),
+                        tint = Color.White,
+                    )
+                    Text(
+                        text = stringResource(R.string.preview_skipping_frames),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RatePill(
+                label = stringResource(R.string.preview_rate_auto),
+                chosen = playback.cadence.value is Cadence.Automatic,
+            ) { playback.cadence.value = Cadence.Automatic }
+            Cadence.STEPS.forEach { step ->
+                RatePill(
+                    label = step.toInt().toString(),
+                    chosen = (playback.cadence.value as? Cadence.Manual)?.fps == step,
+                ) { playback.cadence.value = Cadence.Manual(step) }
+            }
+        }
+    }
+}
+
+/** One choice of rate: his number, or automatic, in the same glass as the badges. */
+@Composable
+private fun RatePill(label: String, chosen: Boolean, onPick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (chosen) scheme.primary else Color.Black.copy(alpha = 0.6f))
+            .clickable(onClick = onPick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (chosen) scheme.onPrimary else Color.White,
+        )
     }
 }
 
