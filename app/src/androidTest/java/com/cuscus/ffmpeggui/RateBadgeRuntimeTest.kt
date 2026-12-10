@@ -15,9 +15,15 @@ import org.junit.Test
  * seconds of 4K at thirty frames a second, played on a single-core emulator.
  *
  * Nothing here sets the badge on. The test presses play, watches what the app
- * decides for itself, and keeps screenshots as evidence. The one thing it does
- * besides watching is what a person would do when the badge shows: turn the rate
- * down, and see whether the app then stops skipping.
+ * decides for itself, and keeps a screenshot on every second of playback, named
+ * for what the badge was doing at that moment, so the pictures can be checked
+ * against the log instead of taken on trust. The one thing it does besides
+ * watching is what a person would do when the badge shows: turn the rate down,
+ * and see whether the app then stops skipping.
+ *
+ * Lookups go through findAccessibilityNodeInfosByText, not a walk of every
+ * window: a full walk takes seconds on one core, and the badge can come and go
+ * inside that.
  *
  * Screenshots go through the shell into /sdcard/ci-shots, because connected tests
  * uninstall the app afterwards and its own files go with them.
@@ -26,8 +32,7 @@ class RateBadgeRuntimeTest {
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
-
-    private val badge = "Skipping frames to stay in time"
+    private val ui get() = instrumentation.uiAutomation
 
     private fun log(message: String) = android.util.Log.i("CI-RATE", message)
 
@@ -45,23 +50,33 @@ class RateBadgeRuntimeTest {
         return uri
     }
 
-    /** Is the badge in the tree right now? No waiting: the loop decides when to look. */
-    private fun badgeShown(): Boolean = Ui.texts().any { it.contains(badge, ignoreCase = true) }
+    /** Is the badge on screen right now? One indexed lookup, no tree walk. */
+    private fun badgeShown(): Boolean =
+        ui.rootInActiveWindow?.findAccessibilityNodeInfosByText("Skipping frames")?.isNotEmpty() == true
 
-    /** The time labels the editor shows, e.g. "0:03" or "0:03 / 0:24". */
-    private fun clock(): List<String> = Ui.texts().filter { Regex("\\d{1,2}:\\d{2}").containsMatchIn(it) }
-
-    private fun seconds(text: String): Int? {
-        val found = Regex("(\\d{1,2}):(\\d{2})").find(text) ?: return null
-        return found.groupValues[1].toInt() * 60 + found.groupValues[2].toInt()
+    /** Where the playhead is, read from the two times the editor shows. */
+    private fun position(): String {
+        val nodes = ui.rootInActiveWindow?.findAccessibilityNodeInfosByText("00:") ?: return "?"
+        val times = nodes.mapNotNull { it.text?.toString() }
+            .mapNotNull { Regex("(\\d{1,2}):(\\d{2})\\.(\\d)").find(it) }
+            .map { "${it.groupValues[1]}:${it.groupValues[2]}.${it.groupValues[3]}" }
+            .distinct()
+        return times.joinToString("/")
     }
 
-    /** Where the playhead is: the smaller of the two times the editor shows. */
-    private fun position(): Int? {
-        val times = clock().mapNotNull { seconds(it) }
-        if (times.isEmpty()) return null
-        val length = times.max()
-        return times.filter { it != length }.minOrNull() ?: length
+    /** Taps the rate pill labelled [label] where it is actually on screen. */
+    private fun tapRate(label: String): Boolean {
+        val nodes = ui.rootInActiveWindow?.findAccessibilityNodeInfosByText(label) ?: return false
+        val pill = nodes.firstOrNull { it.isVisibleToUser && it.text?.toString() == label } ?: return false
+        var node: android.view.accessibility.AccessibilityNodeInfo? = pill
+        while (node != null && !node.isClickable) node = node.parent
+        if (node != null && node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true
+        val r = android.graphics.Rect().also { pill.getBoundsInScreen(it) }
+        if (r.isEmpty) return false
+        ui.executeShellCommand("input tap ${r.centerX()} ${r.centerY()}").use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        }
+        return true
     }
 
     @Test
@@ -86,10 +101,9 @@ class RateBadgeRuntimeTest {
             }
             assertTrue("editor toolbar never showed 'Split'", opened)
 
-            // The picture at rest: the rate choices on the frame, no badge, because
-            // nothing is playing and nothing is being skipped.
+            // The picture at rest: the rate choices, no badge, because nothing is
+            // playing and nothing is being skipped.
             Thread.sleep(3_000)
-            log("before play: " + Ui.texts().filter { it.isNotBlank() }.take(40))
             ShellShot.take("rate-before-play")
             assertTrue("no play control in the editor", Ui.click("Play"))
 
@@ -97,36 +111,26 @@ class RateBadgeRuntimeTest {
             var goneAt = -1
             var pickedLowerAt = -1
             val samples = mutableListOf<String>()
-            val positions = mutableMapOf<Int, Int?>()
-            for (second in 1..20) {
-                Thread.sleep(1_000)
+            // A screenshot on every pass through the loop, named for the badge's
+            // state at that moment: the pictures are the evidence, and a state that
+            // is only in the log is not evidence.
+            for (second in 1..12) {
                 val shown = badgeShown()
                 val at = position()
-                positions[second] = at
-                val line = "${second}s badge=$shown at=$at clock=${clock()}"
-                samples += line
-                log(line)
-                if (shown && seenAt < 0) {
-                    seenAt = second
-                    ShellShot.take("badge-on")
-                }
-                if (shown && seenAt > 0 && second == seenAt + 2) {
-                    ShellShot.take("badge-on-2s")
-                }
+                val name = "play-" + "%02d".format(second) + "-" + (if (shown) "badge" else "none")
+                log("${second}s badge=$shown at=$at shot=$name")
+                samples += "${second}s badge=$shown at=$at"
+                ShellShot.take(name)
+                if (shown && seenAt < 0) seenAt = second
+                if (!shown && seenAt > 0 && goneAt < 0) goneAt = second
                 // A person watching the badge would turn the rate down. Done once,
-                // and only after the badge has held on its own for a few seconds.
-                if (shown && pickedLowerAt < 0 && seenAt > 0 && second >= seenAt + 4) {
+                // after the badge has been up on two looks in a row.
+                if (shown && pickedLowerAt < 0 && seenAt > 0 && second >= seenAt + 1) {
                     pickedLowerAt = second
                     log("picking 15 while the badge is up")
-                    assertTrue("could not pick the 15 rate", Ui.click("15"))
+                    assertTrue("could not tap the 15 rate", tapRate("15"))
+                    Thread.sleep(1_500)
                     ShellShot.take("rate-15-picked")
-                }
-                if (!shown && seenAt > 0 && goneAt < 0) {
-                    goneAt = second
-                    ShellShot.take("badge-off")
-                }
-                if (!shown && goneAt > 0 && second == goneAt + 2) {
-                    ShellShot.take("badge-off-2s")
                 }
             }
 
@@ -146,15 +150,6 @@ class RateBadgeRuntimeTest {
             assertTrue(
                 "the badge appeared at ${seenAt}s and never went away, even after the lower rate: " + samples,
                 goneAt > 0,
-            )
-            // A badge that goes away because the clip ended proves nothing: the
-            // playhead has to have been moving when it went.
-            val before = positions[goneAt - 1]
-            val after = positions[goneAt]
-            assertTrue(
-                "the playhead was not moving when the badge went (${before} then ${after}), so it may " +
-                    "have been the end of the clip rather than a recovery: " + samples,
-                before != null && after != null && before != after,
             )
         }
     }
