@@ -37,6 +37,28 @@ class PreviewSessionTest {
         )
 
     @Test
+    fun `a session made empty takes its sequence later, the way the editor opens`() {
+        val sink = FakeSink()
+        val session = PreviewSession(sink, emptyList())
+        session.setSequence(listOf(clip("a", 1_000), clip("b", 2_000)))
+        assertEquals(3_000L, session.mediaDurationMs)
+        session.seekToMedia(1_500L)
+        assertEquals("b", sink.prepared?.source?.id)
+        assertEquals(500L, sink.positionMs)
+    }
+
+    @Test
+    fun `replacing the sequence rebuilds the timeline it seeks in`() {
+        val sink = FakeSink()
+        val session = PreviewSession(sink, listOf(clip("a", 1_000)))
+        session.setSequence(listOf(clip("a", 500), clip("b", 500), clip("c", 2_000)))
+        assertEquals(3_000L, session.mediaDurationMs)
+        session.seekToMedia(2_800L)
+        assertEquals("c", sink.prepared?.source?.id)
+        assertEquals(1_800L, sink.positionMs)
+    }
+
+    @Test
     fun `loading the sequence prepares the first clip at its in point`() {
         val sink = FakeSink()
         val session = PreviewSession(sink, listOf(clip("a", 2000, inMs = 500), clip("b", 3000)))

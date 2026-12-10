@@ -108,20 +108,11 @@ class PreviewSession(
 ) {
     private var clips: List<SessionClip> = clips
 
-    private val timings: List<SegmentTiming> = clips.map {
-        SegmentTiming(
-            lengthMs = it.lengthMs,
-            speed = it.speed,
-            reversed = it.reversed,
-            curve = it.curve,
-            keepPitch = it.keepPitch,
-            transition = it.transition,
-        )
-    }
+    private var timings: List<SegmentTiming> = timingsOf(clips)
 
-    private val timeline = PreviewTimeline(timings, speed)
+    private var timeline = PreviewTimeline(timings, speed)
 
-    private val starts: List<Long> = timings.map { it.lengthMs }.runningFold(0L) { sum, length -> sum + length }.dropLast(1)
+    private var starts: List<Long> = startsOf(timings)
 
     private var segment: Int = 0
     private var loaded: Int = -1
@@ -134,11 +125,32 @@ class PreviewSession(
     val outputDurationMs: Long get() = timeline.outputDurationMs
 
     fun setSequence(newClips: List<SessionClip>) {
+        // A session is made empty and told its sequence afterwards, so everything
+        // worked out from the clips is worked out again here, not only the list.
         clips = newClips
+        timings = timingsOf(newClips)
+        timeline = PreviewTimeline(timings, speed)
+        starts = startsOf(timings)
         loaded = -1
+        segment = 0
         if (sink.capabilities.preloadsSequence) sink.prepareSequence(newClips.map { it.clip }, heads())
         seekToMedia(0L)
     }
+
+    private fun timingsOf(clips: List<SessionClip>): List<SegmentTiming> = clips.map {
+        SegmentTiming(
+            lengthMs = it.lengthMs,
+            speed = it.speed,
+            reversed = it.reversed,
+            curve = it.curve,
+            keepPitch = it.keepPitch,
+            transition = it.transition,
+        )
+    }
+
+    /** Where each segment starts in the sequence, before speed. */
+    private fun startsOf(timings: List<SegmentTiming>): List<Long> =
+        timings.map { it.lengthMs }.runningFold(0L) { sum, length -> sum + length }.dropLast(1)
 
     /**
      * Puts the playhead at [mediaMs] of the sequence and makes the engine match:
