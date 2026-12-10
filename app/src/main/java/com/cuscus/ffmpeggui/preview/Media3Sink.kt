@@ -97,6 +97,11 @@ class Media3Sink(
     private var droppedFrames = 0L
     private var sourceFps = 0f
 
+    /** The rate and the pitch last handed to the player; they are applied together. */
+    private var lastRate = 1f
+    private var lastKeepPitch = true
+    private var pitch = 1f
+
     init {
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, dropped: Int, elapsedMs: Long) {
@@ -160,8 +165,9 @@ class Media3Sink(
     }
 
     override fun play() {
+        // Only the first picture: the second is the editor's business, and it is started
+        // and stopped around a transition by the player that owns it.
         player.playWhenReady = true
-        incoming?.playWhenReady = true
     }
 
     override fun pause() {
@@ -184,10 +190,27 @@ class Media3Sink(
     }
 
     override fun setRate(rate: Float, keepPitch: Boolean) {
-        val speed = abs(rate).coerceAtLeast(MIN_RATE)
         // Backwards is the reverse player's job (its file is reversed by FFmpeg);
         // the main player is only ever asked to go forwards.
-        player.setPlaybackParameters(PlaybackParameters(speed, if (keepPitch) 1f else speed))
+        lastRate = abs(rate).coerceAtLeast(MIN_RATE)
+        lastKeepPitch = keepPitch
+        applyRate()
+    }
+
+    /**
+     * The editor's own pitch, from its sound effects: the player takes the rate and the
+     * pitch in one call, so the two are always handed over together.
+     */
+    fun setPitch(pitch: Float) {
+        if (pitch == this.pitch) return
+        this.pitch = pitch
+        applyRate()
+    }
+
+    private fun applyRate() {
+        player.setPlaybackParameters(
+            PlaybackParameters(lastRate, if (lastKeepPitch) androidPitch(pitch) else lastRate * androidPitch(pitch)),
+        )
     }
 
     /**

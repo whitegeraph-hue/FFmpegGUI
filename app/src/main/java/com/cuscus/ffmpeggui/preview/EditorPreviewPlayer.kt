@@ -275,6 +275,15 @@ class EditorPreviewPlayer(context: Context) {
         }
     }
 
+    /** The rate the preview is holding now, in frames a second. */
+    val frameRate: Float get() = session.frameRate
+
+    /**
+     * True when the phone cannot show this footage at its own rate: the picture is
+     * being shown with frames thrown away, and the editor says so where it happens.
+     */
+    val previewDegraded: Boolean get() = session.degraded
+
     /** Invoked with the decoded frame size whenever it changes. */
     var onVideoSize: ((width: Int, height: Int) -> Unit)? = null
 
@@ -349,13 +358,7 @@ class EditorPreviewPlayer(context: Context) {
     private var scrubbing = false
     private var lastScrubNanos = 0L
     private var scrubTargetMs = 0L
-    private var lastStepNanos = 0L
     private var lastSeekNanos = 0L
-    /** True while the clip on screen is being stepped frame by frame rather than played. */
-    private var stepping = false
-    /** Playback rate and pitch last handed to the player. */
-    private var appliedRate = 1f
-    private var appliedPitch = 1f
 
     private var sourceGain = 1f
     private var soundGain = 1f
@@ -527,14 +530,16 @@ class EditorPreviewPlayer(context: Context) {
         outputClockMs = currentOutputMs().toDouble()
         playing = true
         lastTickNanos = 0L
+        session.play()
         applyPlayState()
     }
 
     fun pause() {
         if (playing) {
-            // Leave the player on the frame the clock had reached.
+            // The session leaves the engine on the frame its clock had reached.
             playing = false
-            seekToMedia(timeline.mediaMsForOutput(outputClockMs.toLong()))
+            session.pause()
+            outputClockMs = timeline.outputMs(session.snapshot().mediaMs).toDouble()
         }
         applyPlayState()
     }
@@ -599,11 +604,15 @@ class EditorPreviewPlayer(context: Context) {
 
         adoptReportedLength()
 
+        // The clock is the session's now: it moves it, and makes the engine follow it.
         val mediaMs = if (playing && clips.isNotEmpty() && timeline.outputDurationMs > 0) {
-            drive(elapsedMs, now)
+            session.advance(elapsedMs, now).mediaMs
         } else {
-            currentMediaMs()
+            session.snapshot().mediaMs
         }
+        // The rate is the session's business; the pitch is the editor's own sound effect.
+        if (playing) sink.setPitch(liveAudio.pitch * timeline.pitchAt(mediaMs))
+        outputClockMs = timeline.outputMs(mediaMs).toDouble()
 
         val outputMs = timeline.outputMs(mediaMs)
         val point = timeline.locate(mediaMs)
@@ -756,86 +765,6 @@ class EditorPreviewPlayer(context: Context) {
      * Moves the output clock on by [elapsedMs] and brings the player there.
      * Returns the media position now on screen.
      */
-    private fun drive(elapsedMs: Double, now: Long): Long {
-        // A player still loading holds the clock, so that it does not run ahead of the picture.
-        val loading = !stepping && videoPlayer.playbackState == Player.STATE_BUFFERING
-        if (!loading) outputClockMs += elapsedMs
-        // The end: the video starts over, like a player on repeat. The player does not repeat
-        // on its own: the clock wraps and brings it to the start at once (not after
-        // RESEEK_NANOS, during which it sat on the last frame).
-        val wrapped = outputClockMs >= timeline.outputDurationMs
-        if (wrapped) outputClockMs = 0.0
-        val targetMs = timeline.mediaMsForOutput(outputClockMs.toLong())
-        val target = timeline.locate(targetMs)
-        // Along a speed curve the rate changes all the time: it is handed over in small steps.
-        val curved = timeline.curved(target.segment)
-        val rate = timeline.rateAt(targetMs).let { if (curved) quantized(it) else it }
-
-        // Backwards, or faster / slower than the player can go: show it frame by frame.
-        stepping = timeline.playsBackwards(target.segment) || rate < MIN_RATE || rate > MAX_RATE
-        if (stepping) {
-            videoPlayer.playWhenReady = false
-            // The reversed part shows the clip: the footage is not stepped meanwhile.
-            if (reverseInStep && reverseShowsPicture) return targetMs
-            // Wait for the previous frame to land: a new exact seek cancels a pending one.
-            val landed = videoPlayer.playbackState == Player.STATE_READY
-            if ((landed && now - lastStepNanos >= REVERSE_STEP_NANOS) || now - lastStepNanos >= STEP_TIMEOUT_NANOS) {
-                lastStepNanos = now
-                seekPlayer(target)
-            }
-            return targetMs
-        }
-
-        val pitch = liveAudio.pitch * timeline.pitchAt(targetMs).let { if (curved) quantized(it) else it }
-        if (appliedRate != rate || appliedPitch != pitch) {
-            appliedRate = rate
-            appliedPitch = pitch
-            // Speed and pitch apart: the player keeps the pitch when only the speed changes.
-            videoPlayer.playbackParameters = PlaybackParameters(rate, androidPitch(pitch))
-            if (diagnosing) DebugBench.rate.floatValue = rate
-        }
-        videoPlayer.playWhenReady = true
-
-        // Follow the player while it is where the clock expects it (also across the
-        // boundary into the next clip, which it plays on its own); otherwise seek.
-        val playerMs = playerMediaMs()
-        val playerOutputMs = timeline.outputMs(playerMs).toDouble()
-        // A player that falls behind (a heavy file, a decoder starting after a seek) is
-        // waited for: the clock goes back to it. Seeking it to the clock instead would
-        // make it start decoding again from a key frame, fall behind again, and be sought
-        // again: the picture would never move and the sound would start over and over.
-        val drift = playerOutputMs - outputClockMs
-        val behind = drift < 0 && -drift <= MAX_LAG_MS && videoPlayer.playbackState == Player.STATE_READY
-        if (wrapped && abs(drift) > DRIFT_MS) {
-            if (diagnosing) {
-                Log.d(TAG, "seek at the loop: drift=${drift.toLong()} ms, rate=$rate")
-                DebugBench.seeks.intValue++
-            }
-            lastSeekNanos = now
-            seekPlayer(target)
-            return targetMs
-        }
-        // At the end of the last clip the player has stopped (it does not repeat), maybe a
-        // little before the clock, whose lengths come from the editor: the clock runs on to
-        // the end on its own, the last frame held, and then wraps. Following the stopped
-        // player would hold the clock there for good.
-        if (videoPlayer.playbackState == Player.STATE_ENDED) return targetMs
-        return if (abs(drift) <= DRIFT_MS || behind) {
-            outputClockMs = playerOutputMs
-            playerMs
-        } else {
-            // Give a seek time to land before asking for another one.
-            if (now - lastSeekNanos >= RESEEK_NANOS) {
-                if (diagnosing) {
-                    Log.d(TAG, "seek: drift=${drift.toLong()} ms, rate=$rate, state=${videoPlayer.playbackState}")
-                    DebugBench.seeks.intValue++
-                }
-                lastSeekNanos = now
-                seekPlayer(target)
-            }
-            targetMs
-        }
-    }
 
     /** Where the clip coming in is, for its sound and its picture. */
     private class IncomingState(val fileMs: Long, val fadeLevel: Float, val progress: Float)
@@ -1016,11 +945,6 @@ class EditorPreviewPlayer(context: Context) {
         return timeline.mediaMs(MediaPoint(index, videoPlayer.currentPosition.coerceAtLeast(0L) + appliedHeads.getOrElse(index) { 0L }))
     }
 
-    /** Puts the main player on [point] (its item starts after the clip's head: the head shows its first frame). */
-    private fun seekPlayer(point: MediaPoint) {
-        videoPlayer.seekTo(point.segment, (point.offsetMs - appliedHeads.getOrElse(point.segment) { 0L }).coerceAtLeast(0L))
-    }
-
     private fun currentMediaMs(): Long {
         if (clips.isEmpty()) return 0L
         if (playing) return timeline.mediaMsForOutput(outputClockMs.toLong())
@@ -1031,8 +955,9 @@ class EditorPreviewPlayer(context: Context) {
 
     private fun seekToMedia(mediaMs: Long) {
         if (clips.isEmpty()) return
+        // One way to the engine: the session puts it where the timeline says.
+        session.seekToMedia(mediaMs)
         val point = timeline.locate(mediaMs)
-        seekPlayer(point)
         val head = appliedHeads.getOrElse(point.segment) { 0L }
         outputClockMs = timeline.outputMs(timeline.mediaMs(if (point.offsetMs < head) point.copy(offsetMs = head) else point)).toDouble()
     }
