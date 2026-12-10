@@ -33,7 +33,7 @@ class RateBadgeRuntimeTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
 
-    private val skipping = "Skipping frames to stay in time"
+    private val skipping = "Playing slower than real time"
     private val smallerCopy = "Showing a smaller copy"
 
     /** One line of the preview's own report (see PreviewSession.onTickReport). */

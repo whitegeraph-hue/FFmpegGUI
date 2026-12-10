@@ -204,14 +204,16 @@ class PreviewSessionTest {
         session.play()
         var now = 0L
         var position = 0L
-        // Nearly three seconds of wall time, the picture moving a fifth as fast as it should.
-        repeat(160) {
+        // Five seconds of wall time, the picture moving three quarters as fast as it
+        // should: longer than the badge's patience, which is four seconds of falling
+        // behind in a row (see BAD_AFTER).
+        repeat(320) {
             now += TICK_NANOS
             position += 12L
             sink.position = position
             session.advance(TICK_MS, now)
         }
-        assertTrue("a fifth of real time went by with nothing said", session.degraded)
+        assertTrue("three quarters of real time for five seconds went by with nothing said", session.degraded)
     }
 
     @Test
@@ -244,6 +246,25 @@ class PreviewSessionTest {
             session.advance(TICK_MS, now)
         }
         assertFalse("loading was read as a slow picture", session.degraded)
+    }
+
+    @Test
+    fun `a single excursion in a run that keeps time shows no badge`() {
+        val sink = FakeSink(SinkCapabilities(fpsCeiling = 60f))
+        sink.stats = SinkFrameStats(droppedFrames = 0L, sourceFps = 60f)
+        val session = PreviewSession(sink, listOf(clip("a", 200_000)))
+        session.play()
+        var now = 0L
+        var position = 0L
+        // Two seconds where the picture falls well behind, the way a clip starting or a
+        // seek settling does, then three where it keeps time again.
+        for (share in listOf(0.3, 0.3, 1.0, 1.0, 1.0)) {
+            now += 1_000_000_000L
+            position += (1_000 * share).toLong()
+            sink.position = position
+            session.advance(1_000.0, now)
+        }
+        assertFalse("a two second excursion in a run that kept time put the badge up", session.degraded)
     }
 
     @Test

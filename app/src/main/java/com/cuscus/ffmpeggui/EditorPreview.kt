@@ -3014,7 +3014,7 @@ private fun PreviewRate(
                     )
                     Text(
                         text = stringResource(
-                            if (smallerCopy) R.string.preview_smaller_copy else R.string.preview_skipping_frames,
+                            if (smallerCopy) R.string.preview_smaller_copy else R.string.preview_slower_than_real_time,
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,

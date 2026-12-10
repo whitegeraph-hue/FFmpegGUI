@@ -580,7 +580,13 @@ private const val STEP_INTERVAL_NANOS = 80_000_000L
 private const val STATS_WINDOW_SECONDS = 1.0
 private const val SMOOTHING = 0.4f
 private const val DOWN_AFTER = 2
-private const val BAD_AFTER = 2
+/**
+ * How many bad readings in a row before the picture is called degraded: four seconds,
+ * because a run that keeps time must never be told it is drowning for one excursion
+ * (a stutter, a seek settling, a clip starting). The badge is what the user reads, and
+ * a badge that comes and goes is worse than none.
+ */
+private const val BAD_AFTER = 4
 private const val GOOD_AFTER = 4
 private const val DEGRADED_SHARE = 0.9f
 private const val UP_AFTER = 6
