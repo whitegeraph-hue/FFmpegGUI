@@ -94,6 +94,12 @@ enum class FailureReason {
     /** FFmpeg returned an error; the log has the details. */
     ENCODING_FAILED,
 
+    /**
+     * The HDR picture cannot be made here: the converter this build runs on has no
+     * filter for it (zscale). The detail holds the filter's name, for the log.
+     */
+    HDR_UNSUPPORTED,
+
     /** The hand-written command is empty. */
     MANUAL_COMMAND_EMPTY,
 

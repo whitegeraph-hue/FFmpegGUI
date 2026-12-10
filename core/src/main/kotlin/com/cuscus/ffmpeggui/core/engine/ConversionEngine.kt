@@ -77,6 +77,9 @@ class ConversionEngine(
     private val soundSealer: SoundSeal.SoundSealer? = null,
 ) {
 
+    /** The filter the last run's build was missing, when it said so in the log. */
+    private var missingFilter: String? = null
+
     /**
      * Runs [command] with its log joined into whole lines (FFmpeg hands it over in
      * pieces), each sent on as a [ConversionEvent.LogLine] and read for the
@@ -89,6 +92,9 @@ class ConversionEngine(
         }
         val lines = LogLineJoiner { line ->
             if (StorageFull.saysSo(line)) full.seen = true
+            // A build without the filter HDR needs says so once, in the log; the
+            // failure is then reported as that, not as a nameless encoding error.
+            MISSING_FILTER.find(line)?.let { missingFilter = it.groupValues[1] }
             onEvent(ConversionEvent.LogLine(line))
             progressParser.fraction(line, expectedMs)?.let { onEvent(ConversionEvent.Progress(it)) }
         }
@@ -112,6 +118,7 @@ class ConversionEngine(
             onEvent(ConversionEvent.LogLine(safetyIssue))
             return ConversionOutcome.Failure(FailureReason.AUDIO_EFFECT_BLOCKED, safetyIssue)
         }
+        missingFilter = null
         var partialOutput: File? = null
         var packedPlan: OutputPlan? = null
         var succeeded = false
@@ -273,8 +280,13 @@ class ConversionEngine(
                 }
                 ExecutionResult.Cancelled -> ConversionOutcome.Cancelled
                 is ExecutionResult.Failed ->
-                    if(result.returnCode == AudioExecutionSafety.RETURN_CODE) ConversionOutcome.Failure(FailureReason.AUDIO_EFFECT_BLOCKED, AudioExecutionSafety.NOTICE)
-                    else full.or(FailureReason.ENCODING_FAILED, "exit code ${result.returnCode}")
+                    when {
+                        result.returnCode == AudioExecutionSafety.RETURN_CODE ->
+                            ConversionOutcome.Failure(FailureReason.AUDIO_EFFECT_BLOCKED, AudioExecutionSafety.NOTICE)
+                        missingFilter == HDR_FILTER ->
+                            ConversionOutcome.Failure(FailureReason.HDR_UNSUPPORTED, missingFilter ?: HDR_FILTER)
+                        else -> full.or(FailureReason.ENCODING_FAILED, "exit code ${result.returnCode}")
+                    }
             }
         } finally {
             // Runs on success, failure and cancellation alike.
@@ -745,5 +757,11 @@ class ConversionEngine(
 
         /** Asked for when the font is not known; libass then takes what fontconfig offers. */
         const val FALLBACK_FAMILY = "sans-serif"
+
+        /** FFmpeg's own words when a build lacks a filter: "No such filter: 'zscale'". */
+        private val MISSING_FILTER = Regex("No such filter: '([A-Za-z0-9_]+)'")
+
+        /** The filter HDR conversion cannot do without (see HdrFilters). */
+        private const val HDR_FILTER = "zscale"
     }
 }

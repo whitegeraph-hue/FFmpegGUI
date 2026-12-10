@@ -24,6 +24,7 @@ class ConversionMessages(private val resources: Resources) {
         FailureReason.SOURCE_UNREADABLE -> resources.getString(R.string.error_source_unreadable, failure.detail)
         FailureReason.ANALYSIS_FAILED -> resources.getString(R.string.error_analysis_failed)
         FailureReason.ENCODING_FAILED -> resources.getString(R.string.error_encoding_failed)
+        FailureReason.HDR_UNSUPPORTED -> resources.getString(R.string.error_hdr_unsupported)
         FailureReason.MANUAL_COMMAND_EMPTY -> resources.getString(R.string.error_manual_empty)
         FailureReason.MANUAL_COMMAND_WITHOUT_OUTPUT -> resources.getString(R.string.error_manual_without_output)
         FailureReason.PACKING_FAILED -> resources.getString(R.string.error_packing_failed)
