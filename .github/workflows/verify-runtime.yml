@@ -71,3 +71,63 @@ jobs:
           path: ci-shots/
           retention-days: 5
           if-no-files-found: ignore
+
+  # The rate control on the picture, and the badge that says frames are being
+  # skipped, on the machine they exist for: one core, and twenty-four seconds of
+  # 4K it genuinely cannot keep up with. Separate from the job above so the other
+  # runtime tests keep the runner they need, and so a slow machine here never
+  # looks like a broken clock there.
+  rate-badge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install the Android SDK packages
+        run: |
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SM" ] || SM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$SM" --sdk_root="$ANDROID_HOME" --licenses > /dev/null
+          "$SM" --sdk_root="$ANDROID_HOME" "platforms;android-37.1" "build-tools;37.0.0"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Fetch the pinned FFmpeg runtime
+        run: bash scripts/fetch-ffmpeg-kit-next.sh
+
+      - name: Build the app and the on-device tests
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Run the rate-badge test on one core
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          # One core on purpose: the economical machine the badge is for.
+          cores: 1
+          disable-linux-hw-accel: false
+          # One line: the runner runs each line in its own shell, so a multiline
+          # script would lose rc and mask the result. Screenshots are pulled inside
+          # the emulator session, before the runner kills the emulator.
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cuscus.ffmpeggui.RateBadgeRuntimeTest --stacktrace; rc=$?; mkdir -p ci-shots; adb pull /sdcard/ci-shots/ ci-shots/ || echo "no screenshots pulled (the test may have failed before writing any)"; adb logcat -d -s CI-RATE CI-A11Y > ci-shots/rate-log.txt; cp -r app/build/outputs/androidTest-results ci-shots/test-results; exit $rc
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rate-badge-shots
+          path: ci-shots/
+          retention-days: 5
+          if-no-files-found: ignore
