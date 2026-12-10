@@ -243,26 +243,31 @@ class PreviewSessionTest {
     }
 
     @Test
-    fun `the ladder steps down when the engine cannot hold the rate`() {
-        val sink = FakeSink()
+    fun `the ladder steps down when the picture runs slow, without a frame thrown away`() {
+        // A screen that can show sixty frames a second, and footage that runs at sixty:
+        // the ladder starts at the top and only the clock can bring it down.
+        val sink = FakeSink(SinkCapabilities(fpsCeiling = 60f))
+        // The machine that cannot decode: frames arrive late, and none are discarded, so
+        // the engine's own discard count says nothing is wrong.
         sink.stats = SinkFrameStats(droppedFrames = 0L, sourceFps = 60f)
-        val session = PreviewSession(sink, listOf(clip("a", 20_000)))
+        val session = PreviewSession(sink, listOf(clip("a", 200_000)))
         session.play()
         var now = 0L
-        // A second at a time, the engine throwing away two frames in three.
-        for (step in 1..4) {
+        // A second at a time, the picture moving a third of a second.
+        for (step in 1..5) {
             now += 1_000_000_000L
-            sink.stats = SinkFrameStats(droppedFrames = 40L * step, sourceFps = 60f)
-            sink.position = 1_000L * step
+            sink.position = 333L * step
             session.advance(1_000.0, now)
         }
-        assertTrue("it held ${session.frameRate} fps while dropping two frames in three", session.degraded)
+        assertTrue("it held ${session.frameRate} fps while the picture ran at a third", session.degraded)
         assertTrue("the rung did not move: ${session.frameRate}", session.frameRate < 60f)
+        // And it reports the rate it is really holding, not the ladder's floor.
+        assertTrue("the rate reported was ${session.frameRate}", session.frameRate < 30f)
     }
 
     @Test
     fun `one slow reading does not move the picture down a rung`() {
-        val sink = FakeSink()
+        val sink = FakeSink(SinkCapabilities(fpsCeiling = 60f))
         sink.stats = SinkFrameStats(droppedFrames = 0L, sourceFps = 60f)
         val session = PreviewSession(sink, listOf(clip("a", 20_000)))
         session.play()
@@ -306,7 +311,9 @@ class PreviewSessionTest {
         assertEquals(60f, session.targetFps(200f), 0.001f)
         assertEquals(48f, session.targetFps(55f), 0.001f)
         assertEquals(24f, session.targetFps(30f), 0.001f)
-        assertEquals(15f, session.targetFps(5f), 0.001f)
+        // Below the slowest rung the honest answer is what the machine holds, not the floor.
+        assertEquals(5f, session.targetFps(5f), 0.001f)
+        assertEquals(15f, session.targetFps(16f), 0.001f)
     }
 
     @Test

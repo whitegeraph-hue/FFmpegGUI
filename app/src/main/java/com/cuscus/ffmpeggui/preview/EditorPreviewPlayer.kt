@@ -220,7 +220,14 @@ class EditorPreviewPlayer(context: Context) {
         liveAudio.spectrum.attach(copyPlayer, copyTap)
     }
     /** The engine behind the shared sink contract (see Media3Sink). */
-    private val sink = Media3Sink(videoPlayer, incomingPlayer, reversePlayer)
+    private val sink = Media3Sink(
+        videoPlayer,
+        incomingPlayer,
+        reversePlayer,
+        // What the screen can present is the ladder's top: with no ceiling it was asked
+        // to aim at nothing, and held whatever it was first given.
+        screenFps = context.resources.displayMetrics.refreshRate,
+    )
 
     /** The shared preview session: it owns the sequence and how each clip plays. */
     private val session = PreviewSession(sink, emptyList())

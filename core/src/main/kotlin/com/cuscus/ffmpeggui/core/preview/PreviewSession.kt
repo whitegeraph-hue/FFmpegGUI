@@ -77,7 +77,11 @@ sealed interface Cadence {
                 // headroom: aiming exactly at what it manages leaves no room for the
                 // frame that arrives during a seek or a transition.
                 val room = if (measured > 0f) measured * HEADROOM else top
-                STEPS.firstOrNull { it <= room && it <= top } ?: STEPS.last()
+                // Below the slowest rung, the honest answer is the rate the machine
+                // really holds, not the ladder's floor: a preview showing four frames a
+                // second that says fifteen is the flattery this ladder exists to avoid.
+                STEPS.firstOrNull { it <= room && it <= top }
+                    ?: if (measured > 0f) minOf(STEPS.last(), measured) else STEPS.last()
             }
         }
     }
@@ -132,7 +136,6 @@ class PreviewSession(
 
     // The ladder's own state: what the engine has dropped, and the rung held.
     private var statsNanos = 0L
-    private var statsDropped = 0L
     private var measured = 0f
     private var heldRung = 0f
     private var downReads = 0
@@ -296,29 +299,31 @@ class PreviewSession(
     }
 
     /**
-     * Reads what the engine has dropped since the last reading and holds a rung of
-     * the ladder on it. Stepping down happens quickly, stepping back up only after a
-     * steady spell, so one slow moment does not move the picture down and up again.
+     * Holds a rung of the ladder on the rate the clock has measured (see
+     * measureKeepingTime), once a second. Stepping down happens quickly, stepping back
+     * up only after a steady spell, so one slow moment does not move the picture down
+     * and up again. Nothing here counts the engine's discarded frames: the machine this
+     * ladder is for discards none.
      */
     private fun readFrameStats(nowNanos: Long) {
-        val stats = sink.frameStats
-        val dropped = stats.droppedFrames
         if (statsNanos == 0L) {
             statsNanos = nowNanos
-            statsDropped = dropped
-            if (stats.sourceFps > 0f) measured = stats.sourceFps
+            // A first rate to aim at, until the clock has said what the machine really
+            // manages (see measureKeepingTime): the footage's own, when it is known.
+            val footage = footageFps()
+            if (footage > 0f && measured <= 0f) measured = footage
             if (heldRung <= 0f) heldRung = cadence.target(measured, sink.capabilities.fpsCeiling)
             return
         }
         val seconds = (nowNanos - statsNanos) / 1_000_000_000.0
         if (seconds < STATS_WINDOW_SECONDS) return
-        val lost = (dropped - statsDropped).coerceAtLeast(0L) / seconds
-        statsDropped = dropped
         statsNanos = nowNanos
-        val source = if (stats.sourceFps > 0f) stats.sourceFps else measured
-        if (source <= 0f) return
-        val shown = (source - lost).coerceIn(0.0, source.toDouble()).toFloat()
-        measured = if (measured <= 0f) shown else measured * (1f - SMOOTHING) + shown * SMOOTHING
+        // How fast the picture is really running comes from the clock (see
+        // measureKeepingTime), never from the frames the engine says it threw away: a
+        // machine that cannot decode shows frames late and throws nothing away, so a
+        // count of discards flatters exactly the machine this is here for.
+        val source = footageFps()
+        if (source <= 0f || measured <= 0f) return
         // Is the picture being shown at the rate it is meant to run at? His own number
         // is the aim when he set one, but never above the footage's own rate.
         val aim = when (val asked = cadence) {
@@ -362,6 +367,9 @@ class PreviewSession(
      * this, and not the engine's discard count, is what says the preview is drowning.
      * A window the engine spent loading or stepping is not counted at all.
      */
+    /** The footage's own rate, 0 while the engine has not said. */
+    private fun footageFps(): Float = sink.frameStats.sourceFps
+
     private fun measureKeepingTime(nowNanos: Long, clockMs: Double?) {
         if (clockMs == null) {
             clockWallNanos = 0L
@@ -377,6 +385,16 @@ class PreviewSession(
         val share = (clockMs - clockStartMs) / 1000.0 / seconds
         clockWallNanos = nowNanos
         clockStartMs = clockMs
+        // The one measurement of how fast the picture runs: how far the clock went per
+        // second of wall time, in the footage's own frames. Everything that asks the
+        // question reads this: the badge, the rate reported to the editor, the ladder,
+        // and the smaller copy's gate. Two answers to it drift apart, and the flattered
+        // one is always the one a drowning machine gets.
+        val footage = footageFps()
+        if (footage > 0f) {
+            val shown = (share * footage).coerceIn(0.0, footage.toDouble()).toFloat()
+            measured = if (measured <= 0f) shown else measured * (1f - SMOOTHING) + shown * SMOOTHING
+        }
         noteLate(share < DEGRADED_SHARE)
     }
 

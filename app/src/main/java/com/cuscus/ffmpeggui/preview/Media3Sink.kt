@@ -43,6 +43,12 @@ class Media3Sink(
     private val incoming: ExoPlayer? = null,
     /** The player of a clip's reversed span, made by FFmpeg; null when there is none. */
     private val reverse: ExoPlayer? = null,
+    /**
+     * The fastest the screen can show a frame: the top of the ladder. Zero leaves the
+     * ladder to the footage's own rate, which on a phone that cannot keep up is the one
+     * number that must never be taken as a ceiling.
+     */
+    private val screenFps: Float = 0f,
 ) : PreviewSink {
 
     /** The clips the player holds, in order, as the session last set them. */
@@ -56,8 +62,8 @@ class Media3Sink(
         keepPitch = true,
         twoPictures = incoming != null,
         gpuShaders = false,
-        // The player paces itself; the session's cadence decides what to ask of it.
-        fpsCeiling = 0f,
+        // The screen's own rate is the ceiling; the player paces itself below it.
+        fpsCeiling = screenFps,
         preloadsSequence = true,
     )
 
