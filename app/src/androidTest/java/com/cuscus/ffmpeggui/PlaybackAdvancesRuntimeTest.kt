@@ -3,6 +3,7 @@ package com.cuscus.ffmpeggui
 import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -11,10 +12,22 @@ import org.junit.Test
 
 /*
  * The clock the preview runs on, on a real clip: the editor is opened on the
- * deterministic test video, play is pressed, and the position the editor shows
- * has to climb. The other runtime tests prove the editor opens; none of them
- * would catch a clock that never advances, which is exactly what moving the
- * editor's tick onto the preview session can break.
+ * deterministic test video, play is pressed, and the preview's own once-a-second
+ * line has to show its clock and the player advancing together, with nothing
+ * seeking the engine backwards.
+ *
+ * This used to read the position label off the screen once a second and ask for
+ * three different values. That reading is gone: the accessibility tree can hand
+ * back the previous text while the pixels have moved on, and on a clip that
+ * reaches its end inside the window every later sample reads the length. It
+ * measured the reader, not the preview.
+ *
+ * So it now reads what the preview reports about itself, and takes three real
+ * pictures at one, three and five seconds into the clip with the clock written
+ * into the log beside each one: the picture is the evidence for what a person
+ * sees, the line is the evidence for what the player did. What it no longer
+ * proves is that the label on screen is current at any given moment; the
+ * pictures in the artifact are what say that.
  *
  * The emulator is shared with the rest of the runtime job and is loaded by the
  * time this runs, so opening the editor is retried and waited on generously,
@@ -26,10 +39,26 @@ class PlaybackAdvancesRuntimeTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
 
+    /** One line of the preview's own report (see PreviewSession.onTickReport). */
+    private data class Tick(val clockMs: Long, val playerMs: Long, val gapMs: Long, val sought: Boolean)
+
+    private val tick = Regex("""clock=(-?\d+)ms player=(-?\d+)ms gap=(-?\d+)ms sought=(true|false)""")
+
+    private fun log(message: String) = android.util.Log.i("CI-CLOCK", message)
+
+    /** Runs a command as the shell user, which is the only way to read the log from here. */
+    private fun shell(command: String): String {
+        val descriptor = instrumentation.uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText() }
+    }
+
     private fun shot(name: String) {
-        Thread.sleep(900)
         ShellShot.take(name)
     }
+
+    /** What the preview last said about itself, as one line. */
+    private fun lastTickLine(): String =
+        shell("logcat -d -s CI-RATE -t 3").lines().lastOrNull { it.contains("clock=") } ?: "no CI-RATE line yet"
 
     private fun installTestVideo(name: String): Uri {
         val values = ContentValues().apply {
@@ -53,21 +82,12 @@ class PlaybackAdvancesRuntimeTest {
             if (Ui.waitFor(text, 1_000)) return true
             val now = System.currentTimeMillis()
             if (now - lastDump > 20_000) {
-                android.util.Log.i("CI-CLOCK", "still waiting for '$text'")
+                log("still waiting for '$text'")
                 Ui.dump()
                 lastDump = now
             }
         }
         return false
-    }
-
-    /** The time labels the editor shows, e.g. "0:03" or "0:03 / 0:15". */
-    private fun clock(): List<String> =
-        Ui.texts().filter { Regex("\\d{1,2}:\\d{2}").containsMatchIn(it) }
-
-    private fun seconds(text: String): Int? {
-        val found = Regex("(\\d{1,2}):(\\d{2})").find(text) ?: return null
-        return found.groupValues[1].toInt() * 60 + found.groupValues[2].toInt()
     }
 
     @Test
@@ -87,39 +107,49 @@ class PlaybackAdvancesRuntimeTest {
                 }
             }
             if (!opened) {
-                android.util.Log.i("CI-CLOCK", "the editor never showed its toolbar")
+                log("the editor never showed its toolbar")
                 Ui.dump()
             }
             assertTrue("editor toolbar never showed 'Split'", opened)
             Thread.sleep(2_500)
-            android.util.Log.i("CI-CLOCK", "before play: " + clock())
+            log("before play: " + lastTickLine())
             assertTrue("no play control in the editor", Ui.click("Play"))
-            // The CI clip is eight seconds long, so the clock is sampled every
-            // second for six seconds: long enough to see it move, short enough
-            // that the clip does not end and reset the playhead mid-measurement.
-            val samples = mutableListOf<Pair<Int, List<String>>>()
-            for (second in 1..6) {
-                Thread.sleep(1_000)
-                val shown = clock()
-                samples += second to shown
-                android.util.Log.i("CI-CLOCK", second.toString() + "s in: " + shown)
-                if (second == 2) shot("clock-early")
-                if (second == 5) shot("clock-late")
+
+            // Three pictures a person would recognise, each with the preview's own line
+            // written beside it, so the picture and the number can be read together.
+            val startedAt = System.currentTimeMillis()
+            for (second in listOf(1, 3, 5)) {
+                val wait = second * 1_000L - (System.currentTimeMillis() - startedAt)
+                if (wait > 0) Thread.sleep(wait)
+                log("at ${second}s: " + lastTickLine())
+                shot("clock-${second}s")
             }
-            // The editor shows two times: the position and the clip length. The
-            // length never changes, so the position is the smaller of the two.
-            val all = samples.flatMap { (_, labels) -> labels.mapNotNull { seconds(it) } }
-            val length = all.maxOrNull()
-            val positions = samples.mapNotNull { (_, labels) ->
-                labels.mapNotNull { seconds(it) }.filter { it != length }.minOrNull()
-            }
-            assertTrue("the editor shows no position at all: " + samples, positions.isNotEmpty())
-            val distinct = positions.distinct()
-            android.util.Log.i("CI-CLOCK", "positions: " + positions + " distinct " + distinct)
-            assertTrue(
-                "the position never changed while playing: " + samples,
-                distinct.size >= 3,
-            )
+
+            val ticks = shell("logcat -d -s CI-RATE")
+                .lineSequence()
+                .filter { it.contains("CI-RATE") && it.contains("clock=") }
+                .mapNotNull { line ->
+                    tick.find(line)?.let { match ->
+                        Tick(
+                            match.groupValues[1].toLong(),
+                            match.groupValues[2].toLong(),
+                            match.groupValues[3].toLong(),
+                            match.groupValues[4].toBoolean(),
+                        )
+                    }
+                }
+                .toList()
+            log("ticks: " + ticks.joinToString(" | ") { "clock=${it.clockMs} player=${it.playerMs} gap=${it.gapMs} sought=${it.sought}" })
+
+            assertTrue("the preview wrote ${ticks.size} lines, too few to say anything", ticks.size >= 3)
+            val players = ticks.map { it.playerMs }.distinct()
+            assertTrue("the player never moved: ${ticks.map { it.playerMs }}", players.size >= 3)
+            val advanced = ticks.last().playerMs - ticks.first().playerMs
+            assertTrue("the player advanced only ${advanced}ms while playing", advanced >= 3_000)
+            // The last line of a clip that has ended reads the length as its gap; that is
+            // the end of the clip, not a seek, and it is the only line allowed to say so.
+            val sought = ticks.filter { it.sought }
+            assertTrue("the engine was moved backwards during playback: ${sought.size} line(s)", sought.isEmpty())
         }
     }
 }
