@@ -162,22 +162,26 @@ class PreviewSessionTest {
 
     @Test
     fun `the clock starts over at the end rather than running past it`() {
+        // The engine plays the second through and comes round again, which is what the
+        // app's own player does when a clip ends. The clock follows it, and what must
+        // never happen is the clock running past the end of the sequence.
         val sink = FakeSink()
-        sink.state = EngineState.Ended
         val session = PreviewSession(sink, listOf(clip("a", 1_000)))
         session.play()
-        sink.position = 1_000L
-        var previous = session.snapshot().mediaMs
-        var wrapped = false
         var now = 0L
-        repeat(80) {
+        var previous = session.snapshot().mediaMs
+        var restarts = 0
+        var past = 0L
+        repeat(240) {
             now += 16_000_000L
+            sink.position = (sink.position + 16L) % 1_000L
             val frame = session.advance(16.0, now)
-            assertTrue("the clock ran past the end: ${frame.mediaMs}", frame.mediaMs <= 1_000L)
-            if (frame.mediaMs < previous) wrapped = true
+            if (frame.mediaMs > 1_000L) past = frame.mediaMs
+            if (frame.mediaMs < previous) restarts++
             previous = frame.mediaMs
         }
-        assertTrue("the clock never started over", wrapped)
+        assertEquals("the clock ran past the end", 0L, past)
+        assertTrue("the clock never started over", restarts >= 2)
     }
 
     @Test
@@ -243,26 +247,36 @@ class PreviewSessionTest {
     }
 
     @Test
-    fun `the ladder steps down when the picture runs slow, without a frame thrown away`() {
+    fun `a player that can only run slow shows the badge, and the clock stays with it`() {
         // A screen that can show sixty frames a second, and footage that runs at sixty:
-        // the ladder starts at the top and only the clock can bring it down.
+        // the ladder starts at the top and only the picture can bring it down.
         val sink = FakeSink(SinkCapabilities(fpsCeiling = 60f))
         // The machine that cannot decode: frames arrive late, and none are discarded, so
         // the engine's own discard count says nothing is wrong.
         sink.stats = SinkFrameStats(droppedFrames = 0L, sourceFps = 60f)
         val session = PreviewSession(sink, listOf(clip("a", 200_000)))
         session.play()
+        val seeksBefore = sink.calls.count { it.startsWith("seek:") }
         var now = 0L
-        // A second at a time, the picture moving a third of a second.
-        for (step in 1..5) {
+        // A second of wall at a time, the engine getting a third of a second further.
+        for (step in 1..6) {
             now += 1_000_000_000L
             sink.position = 333L * step
-            session.advance(1_000.0, now)
+            val frame = session.advance(1_000.0, now)
+            // The clock is the picture's, not the wall's: it never runs ahead of it. If
+            // the two were swapped back, this frame would be a whole second ahead here.
+            assertTrue("the clock ran ahead of the player: ${frame.mediaMs}", frame.mediaMs <= sink.position + 400L)
         }
-        assertTrue("it held ${session.frameRate} fps while the picture ran at a third", session.degraded)
-        assertTrue("the rung did not move: ${session.frameRate}", session.frameRate < 60f)
+        assertTrue("a picture at a third of real time was not called degraded", session.degraded)
+        assertTrue("it held ${session.frameRate} fps while the picture ran at a third", session.frameRate < 60f)
         // And it reports the rate it is really holding, not the ladder's floor.
         assertTrue("the rate reported was ${session.frameRate}", session.frameRate < 30f)
+        // Nothing moved the engine: a slow player is followed, never pushed back.
+        assertEquals(
+            "the engine was moved back to the clock",
+            seeksBefore,
+            sink.calls.count { it.startsWith("seek:") },
+        )
     }
 
     @Test

@@ -257,10 +257,6 @@ class PreviewSession(
         // The end: the preview starts over, as a player on repeat would.
         val wrapped = outputClockMs >= timeline.outputDurationMs
         if (wrapped) outputClockMs = 0.0
-        // A machine that cannot decode does not throw frames away, it shows them late:
-        // the clock then runs slower than the wall, which is what the badge is about.
-        // The tick that starts over at the end is not a window of anything.
-        measureKeepingTime(nowNanos, if (loading || stepping || wrapped) null else outputClockMs)
         val targetMs = timeline.mediaMsForOutput(outputClockMs.toLong())
         val target = timeline.locate(targetMs)
         val rate = timeline.rateAt(targetMs)
@@ -268,6 +264,9 @@ class PreviewSession(
         // Backwards, or faster than an engine plays: the picture is stepped instead.
         stepping = timeline.playsBackwards(target.segment) || rate < MIN_ENGINE_RATE || rate > MAX_ENGINE_RATE
         if (stepping) {
+            // A stepped picture is not a window of anything: the engine is being moved
+            // on purpose, so it says nothing about how fast this machine can play.
+            measureKeepingTime(nowNanos, null)
             sink.pause()
             if (nowNanos - lastStepNanos >= STEP_INTERVAL_NANOS) {
                 lastStepNanos = nowNanos
@@ -309,6 +308,12 @@ class PreviewSession(
             seekPlayer(target)
             sought = true
         }
+        // Measured on the clock as it has settled, after the engine has had its say: the
+        // picture the editor shows is the settled one, and a machine that cannot decode
+        // shows its frames late, so the settled clock runs slower than the wall and that
+        // is what the badge is about. Measured before the engine was heard, a slow player
+        // would be hidden by the wall time the clock had just been given.
+        measureKeepingTime(nowNanos, if (loading || wrapped) null else outputClockMs)
         if (nowNanos - reportNanos >= REPORT_NANOS) {
             reportNanos = nowNanos
             onTickReport?.invoke(outputClockMs.toLong(), engineOutputMs.toLong(), drift.toLong(), sought)
