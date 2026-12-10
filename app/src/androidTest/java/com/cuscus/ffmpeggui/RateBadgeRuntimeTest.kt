@@ -93,7 +93,9 @@ class RateBadgeRuntimeTest {
      * long the whole clip takes to watch.
      */
     private fun measure(name: String, clipSeconds: Double, seconds: Int): Boolean {
-        shell("logcat -c")
+        // No clearing: clearing took the earlier runs and the decoder lines with it.
+        // A marker says where this run starts, and everything stays in the artifact.
+        log("$name begins")
         ShellShot.take("$name-start")
         assertTrue("no play control in the editor", Ui.click("Play"))
         val startedAt = System.currentTimeMillis()
@@ -101,8 +103,9 @@ class RateBadgeRuntimeTest {
         val wallSeconds = (System.currentTimeMillis() - startedAt) / 1000.0
         if (!Ui.click("Pause")) log("$name: no pause control found, the preview may still be running")
 
-        val lines = shell("logcat -d -s CI-RATE")
-            .lineSequence()
+        val raw = shell("logcat -d -s CI-RATE").lines()
+        val from = raw.indexOfLast { it.contains("$name begins") }.coerceAtLeast(0)
+        val lines = raw.subList(from, raw.size)
             .filter { it.contains("CI-RATE") && it.contains("clock=") }
             .mapNotNull { line -> tick.find(line)?.let { match ->
                 Tick(
@@ -140,7 +143,11 @@ class RateBadgeRuntimeTest {
         val first = lines.first()
         val last = lines.last()
         val sought = lines.any { it.sought }
-        val gaps = lines.map { it.gapMs }
+        // The last line of a looping clip is the loop boundary: the engine is back at
+        // zero while the clock is at the end, so it is left out of the gap summary.
+        val gaps = lines.dropLast(1).map { it.gapMs }
+        val stray = gaps.count { kotlin.math.abs(it) > 300L }
+        val nonZero = gaps.count { it != 0L }
         val line = if (clockMs > 0) {
             val rate = pictureMs.toDouble() / clockMs
             "$name: ${lines.size} lines, clock ${clockMs}ms, player ${pictureMs}ms, rate ${"%.3f".format(rate)}, " +
@@ -150,7 +157,8 @@ class RateBadgeRuntimeTest {
         }
         log(line)
         log(
-            "$name: gap first ${first.gapMs}ms last ${last.gapMs}ms min ${gaps.min()}ms max ${gaps.max()}ms, " +
+            "$name: gap first ${first.gapMs}ms min ${gaps.min()}ms max ${gaps.max()}ms over $nonZero non-zero, " +
+                "$stray over 300ms, last line ${last.gapMs}ms (loop boundary), " +
                 "sought=$sought, player ${first.playerMs}->${last.playerMs}ms, wall ${"%.1f".format(wallSeconds)} s, badge=$badge",
         )
         return true
