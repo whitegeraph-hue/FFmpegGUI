@@ -92,23 +92,27 @@ class PlaybackAdvancesRuntimeTest {
             }
             assertTrue("editor toolbar never showed 'Split'", opened)
             Thread.sleep(2_500)
-            val before = clock()
-            android.util.Log.i("CI-CLOCK", "before play: $before")
+            android.util.Log.i("CI-CLOCK", "before play: " + clock())
             assertTrue("no play control in the editor", Ui.click("Play"))
-            Thread.sleep(1_500)
-            shot("clock-early")
-            val early = clock()
-            android.util.Log.i("CI-CLOCK", "a second in: $early")
-            Thread.sleep(10_000)
-            shot("clock-late")
-            val late = clock()
-            android.util.Log.i("CI-CLOCK", "eleven seconds in: $late")
-            val earlyMax = early.mapNotNull { seconds(it) }.maxOrNull()
-            val lateMax = late.mapNotNull { seconds(it) }.maxOrNull()
-            assertTrue("the editor shows no clock at all: early=$early late=$late", earlyMax != null && lateMax != null)
+            // The CI clip is eight seconds long, so the clock is sampled every
+            // second for six seconds: long enough to see it move, short enough
+            // that the clip does not end and reset the playhead mid-measurement.
+            val samples = mutableListOf<Pair<Int, List<String>>>()
+            for (second in 1..6) {
+                Thread.sleep(1_000)
+                val shown = clock()
+                samples += second to shown
+                android.util.Log.i("CI-CLOCK", second.toString() + "s in: " + shown)
+                if (second == 2) shot("clock-early")
+                if (second == 5) shot("clock-late")
+            }
+            val positions = samples.mapNotNull { (_, labels) -> labels.mapNotNull { seconds(it) }.maxOrNull() }
+            val low = positions.minOrNull()
+            val high = positions.maxOrNull()
+            assertTrue("the editor shows no clock at all: " + samples, low != null && high != null)
             assertTrue(
-                "the clock did not advance while playing: a second in $early, eleven seconds in $late",
-                lateMax!! >= earlyMax!! + 5,
+                "the clock did not move while playing: " + samples,
+                high!! - low!! >= 3,
             )
         }
     }
