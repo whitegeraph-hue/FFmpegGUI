@@ -126,6 +126,31 @@ class RateBadgeRuntimeTest {
                 if ((at ?: 0.0) >= 20.0) break
             }
 
+            // What he will actually be asked: how long does a preview take. The playhead
+            // starts over when the clip loops, so the samples are split where it goes
+            // backwards, and each stretch gives its own answer.
+            val points = samples.mapNotNull { line ->
+                val wall = Regex("wall=([0-9.]+)").find(line)?.groupValues?.get(1)?.toDoubleOrNull()
+                val at = Regex("at=([0-9.]+)").find(line)?.groupValues?.get(1)?.toDoubleOrNull()
+                val state = Regex("state=(\\w+)").find(line)?.groupValues?.get(1)
+                if (wall == null || at == null) null else Triple(wall, at, state ?: "?")
+            }
+            var runStart = 0
+            for (i in 1..points.size) {
+                val broke = i == points.size || points[i].second < points[i - 1].second
+                if (!broke) continue
+                val stretch = points.subList(runStart, i)
+                runStart = i
+                if (stretch.size < 3) continue
+                val wallSpan = stretch.last().first - stretch.first().first
+                val pictureSpan = stretch.last().second - stretch.first().second
+                if (wallSpan <= 0.0 || pictureSpan <= 0.0) continue
+                val rate = pictureSpan / wallSpan
+                log(
+                    "stretch ${stretch.first().third}: $pictureSpan s of picture in $wallSpan s of wall, " +
+                        "rate $rate, whole 24 s clip at this rate ${24.0 / rate} s",
+                )
+            }
             log("first skipping at pass $firstSkipping, first smaller copy at pass $firstCopy")
             log("samples: " + samples)
             assertTrue(
