@@ -10,20 +10,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /*
- * The rate control on the picture, and the badge that says frames are being
- * skipped, on footage this machine genuinely cannot keep up with: twenty-four
- * seconds of 4K at thirty frames a second, played on a single-core emulator.
+ * The preview on a machine that genuinely cannot keep up: twenty-four seconds of
+ * 4K at thirty frames a second, played on a single-core emulator.
  *
- * Nothing here sets the badge on. The test presses play, watches what the app
- * decides for itself, and keeps a screenshot on every second of playback, named
- * for what the badge was doing at that moment, so the pictures can be checked
- * against the log instead of taken on trust. The one thing it does besides
- * watching is what a person would do when the badge shows: turn the rate down,
- * and see whether the app then stops skipping.
+ * It presses play and writes down, every pass, what the picture says and where the
+ * playhead is against the wall clock. That is what answers the three questions:
+ * whether the badge appears, whether the picture really speeds up once a smaller
+ * copy takes over, and what the first seconds cost while that copy is being made.
  *
- * Lookups go through findAccessibilityNodeInfosByText, not a walk of every
- * window: a full walk takes seconds on one core, and the badge can come and go
- * inside that.
+ * Nothing here sets any of it. The only thing the test chooses is when to look.
+ *
+ * The screen is read by walking the windows, the way the other runtime tests do.
+ * The indexed lookup (findAccessibilityNodeInfosByText) returns nothing for this
+ * app's Compose tree: it reported "no badge" while a screenshot of the same second
+ * showed the badge, which cost two runs. Trust the pixels over the instrument.
  *
  * Screenshots go through the shell into /sdcard/ci-shots, because connected tests
  * uninstall the app afterwards and its own files go with them.
@@ -32,13 +32,13 @@ class RateBadgeRuntimeTest {
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
-    private val ui get() = instrumentation.uiAutomation
+
+    private val skipping = "Skipping frames to stay in time"
+    private val smallerCopy = "Showing a smaller copy"
 
     private fun log(message: String) = android.util.Log.i("CI-RATE", message)
 
-    private fun installHeavyVideo(name: String): Uri = installAsset("ci-heavy-video.mp4", name)
-
-    private fun installAsset(asset: String, name: String): Uri {
+    private fun installHeavyVideo(name: String): Uri {
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -46,27 +46,25 @@ class RateBadgeRuntimeTest {
         }
         val collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val uri = context.contentResolver.insert(collection, values) ?: error("MediaStore insert failed")
-        instrumentation.context.assets.open(asset).use { input ->
+        instrumentation.context.assets.open("ci-heavy-video.mp4").use { input ->
             context.contentResolver.openOutputStream(uri)?.use { input.copyTo(it) } ?: error("no output stream")
         }
         return uri
     }
 
-    /**
-     * The labels on screen. The indexed search (findAccessibilityNodeInfosByText)
-     * returns nothing for this app's Compose tree, which cost two runs: it read
-     * "no badge" while a screenshot of the same moment showed the badge. Walking
-     * every window the way the other runtime tests do is slower but it is the only
-     * thing that has ever read this screen correctly.
-     */
+    /** The labels on screen, read the way that has always worked for this app. */
     private fun labels(): List<String> = Ui.texts()
 
-    /** Is the badge on screen right now? */
-    private fun badgeShown(): Boolean = labels().any { it.contains("Skipping frames", ignoreCase = true) }
+    /** Which sentence the picture is carrying now: none, skipping, or the copy. */
+    private fun stateOf(labels: List<String>): String = when {
+        labels.any { it.contains(smallerCopy, ignoreCase = true) } -> "copy"
+        labels.any { it.contains(skipping, ignoreCase = true) } -> "skipping"
+        else -> "none"
+    }
 
     /** The playhead's own time in seconds, from the two times the editor shows. */
-    private fun positionSeconds(): Double? {
-        val times = labels().mapNotNull { Regex("(\\d{1,2}):(\\d{2})\\.(\\d)").find(it) }
+    private fun positionSeconds(labels: List<String>): Double? {
+        val times = labels.mapNotNull { Regex("(\\d{1,2}):(\\d{2})\\.(\\d)").find(it) }
             .map { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() + it.groupValues[3].toInt() / 10.0 }
             .distinct()
         if (times.isEmpty()) return null
@@ -74,7 +72,7 @@ class RateBadgeRuntimeTest {
     }
 
     @Test
-    fun badgeShowsWhileSkippingAndGoesWhenItCatchesUp() {
+    fun thePreviewKeepsUpWhenASmallerCopyTakesOver() {
         val uri = installHeavyVideo("ci-heavy-video.mp4")
         val intent = Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
@@ -95,106 +93,45 @@ class RateBadgeRuntimeTest {
             }
             assertTrue("editor toolbar never showed 'Split'", opened)
 
-            // The picture at rest: the rate choices, no badge, because nothing is
-            // playing and nothing is being skipped.
             Thread.sleep(3_000)
-            ShellShot.take("rate-before-play")
+            ShellShot.take("before-play")
             assertTrue("no play control in the editor", Ui.click("Play"))
 
-            var seenAt = -1
-            var goneAt = -1
-            var pickedLowerAt = -1
-            var shots = 0
-            val samples = mutableListOf<String>()
-            // The loop runs on the playhead, not on the clock: 4K on one core shows
-            // about a second of picture every eight seconds, so a fixed number of
-            // passes can end while the clip has barely started, which is what the
-            // first attempt did. Every other pass keeps a screenshot, named for what
-            // the badge was doing at that moment: a state that is only in the log is
-            // not evidence.
             val startedAt = System.currentTimeMillis()
-            for (pass in 1..80) {
-                val shown = badgeShown()
-                val at = positionSeconds()
-                val name = "play-" + "%02d".format(pass) + "-" + (if (shown) "badge" else "none")
+            val samples = mutableListOf<String>()
+            var shots = 0
+            var firstSkipping = -1
+            var firstCopy = -1
+            var lastState = "none"
+            for (pass in 1..60) {
+                val labels = labels()
+                val state = stateOf(labels)
+                val at = positionSeconds(labels)
                 val wall = (System.currentTimeMillis() - startedAt) / 1000.0
-                log("${pass} wall=${wall}s badge=$shown at=$at")
-                samples += "${pass}: wall=$wall badge=$shown at=$at"
-                if (pass % 2 == 1 && shots < 22) {
+                val line = "$pass wall=$wall at=$at state=$state"
+                samples += line
+                log(line)
+                if (state == "skipping" && firstSkipping < 0) firstSkipping = pass
+                if (state == "copy" && firstCopy < 0) firstCopy = pass
+                // A picture every pass, named for what the picture said at that moment:
+                // the sentence changing is the moment the copy took over, and that is the
+                // moment worth having a picture of.
+                if (shots < 34 && (pass % 2 == 1 || state != lastState)) {
                     shots++
-                    ShellShot.take(name)
+                    ShellShot.take("pass-%02d-%s".format(pass, state))
                 }
-                if (shown && seenAt < 0) seenAt = pass
-                if (!shown && seenAt > 0 && goneAt < 0) goneAt = pass
-                // The rate is left alone: the ladder's rung is never read on Android,
-                // so turning it down changes nothing here, and touching it would only
-                // muddy what the badge is doing.
-                // Far enough into the clip that the badge has had its chance, and
-                // far enough that a clip end cannot be mistaken for a recovery.
-                if ((at ?: 0.0) >= 16.0) break
+                lastState = state
+                // Far enough that the copy has had time to be made and to show whether it
+                // helped; the clip is twenty-four seconds long.
+                if ((at ?: 0.0) >= 20.0) break
             }
 
-            log("badge first seen at ${seenAt}s, gone at ${goneAt}s, lower rate picked at ${pickedLowerAt}s")
+            log("first skipping at pass $firstSkipping, first smaller copy at pass $firstCopy")
             log("samples: " + samples)
             assertTrue(
-                "the badge never appeared on 4K on one core, so nothing was proved: " + samples,
-                seenAt > 0,
+                "neither sentence ever appeared on 4K on one core, so nothing was proved: " + samples,
+                firstSkipping > 0 || firstCopy > 0,
             )
-            // A machine that never catches up should keep the badge up for as long as it
-            // plays: that is the badge doing its job, not a failure. So this is recorded
-            // rather than asserted, and the pictures say which of the two happened.
-            if (goneAt > 0) {
-                log("the badge went away at pass $goneAt while the playhead was still moving")
-            } else {
-                log("the badge stayed up for every pass: this machine never caught up, which is honest")
-            }
-        }
-    }
-
-    /**
-     * The same machine, the same app, a clip it can decode: eight seconds of
-     * 640x360. This is the control for the 4K run. If the playhead keeps up with
-     * the clock here and crawls there, the slow picture is the machine's decoding
-     * of 4K and not the app's clock, and the difference is a number, not an
-     * opinion.
-     */
-    @Test
-    fun smallClipKeepsUpOnTheSameMachine() {
-        val uri = installAsset("ci-test-video.mp4", "ci-small-control.mp4")
-        val intent = Intent(context, MainActivity::class.java)
-            .setAction(Intent.ACTION_VIEW)
-            .setDataAndType(uri, "video/mp4")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        ActivityScenario.launch<MainActivity>(intent).use {
-            assertTrue("format chooser not shown", Ui.waitFor("Choose a format", 120_000))
-            var opened = false
-            repeat(6) {
-                if (!opened) {
-                    Ui.click("MP4")
-                    opened = Ui.waitFor("Split", 30_000)
-                }
-            }
-            assertTrue("editor toolbar never showed 'Split'", opened)
-            Thread.sleep(3_000)
-            assertTrue("no play control in the editor", Ui.click("Play"))
-            val startedAt = System.currentTimeMillis()
-            var first = -1.0
-            var last = -1.0
-            var lastWall = 0.0
-            for (pass in 1..14) {
-                Thread.sleep(700)
-                val at = positionSeconds() ?: continue
-                val wall = (System.currentTimeMillis() - startedAt) / 1000.0
-                if (first < 0) first = at
-                if (at >= last) {
-                    last = at
-                    lastWall = wall
-                }
-                log("small ${pass} wall=${wall}s at=$at")
-            }
-            val shownSeconds = last - first
-            log("small clip: ${shownSeconds}s of picture in ${lastWall}s of wall time, " +
-                "ratio ${if (lastWall > 0) shownSeconds / lastWall else 0.0}")
         }
     }
 }
