@@ -95,10 +95,10 @@ class ShowcaseScreensTest {
             // twice: the label check below is what tells the two apart.
             instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
             Thread.sleep(2_000)
-            val opened = Ui.click("+ Effect")
+            val effectOpened = Ui.click("+ Effect")
             Thread.sleep(2_500)
             val labels = Ui.texts()
-            android.util.Log.i("CI-SHOWCASE", "effect lane clicked=$opened, labels now: " + labels.take(20))
+            android.util.Log.i("CI-SHOWCASE", "effect lane clicked=$effectOpened, labels now: " + labels.take(20))
             ShellShot.take("showcase-4-effects")
         }
     }
