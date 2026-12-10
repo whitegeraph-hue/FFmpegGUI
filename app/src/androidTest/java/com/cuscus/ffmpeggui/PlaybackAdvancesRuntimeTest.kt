@@ -15,6 +15,11 @@ import org.junit.Test
  * has to climb. The other runtime tests prove the editor opens; none of them
  * would catch a clock that never advances, which is exactly what moving the
  * editor's tick onto the preview session can break.
+ *
+ * The emulator is shared with the rest of the runtime job and is loaded by the
+ * time this runs, so opening the editor is retried and waited on generously,
+ * and the accessibility tree is dumped whenever a wait gives up: a slow
+ * emulator should say so in the log, not look like a broken clock.
  */
 class PlaybackAdvancesRuntimeTest {
 
@@ -26,9 +31,9 @@ class PlaybackAdvancesRuntimeTest {
         ShellShot.take(name)
     }
 
-    private fun installTestVideo(): Uri {
+    private fun installTestVideo(name: String): Uri {
         val values = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, "ci-clock-video.mp4")
+            put(MediaStore.Video.Media.DISPLAY_NAME, name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
             put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/FFmpegGUI-CI")
         }
@@ -38,6 +43,22 @@ class PlaybackAdvancesRuntimeTest {
             context.contentResolver.openOutputStream(uri)?.use { input.copyTo(it) } ?: error("no output stream")
         }
         return uri
+    }
+
+    /** Waits for [text], dumping the tree every so often so a give-up is diagnosable. */
+    private fun waitFor(text: String, timeoutMs: Long): Boolean {
+        val end = System.currentTimeMillis() + timeoutMs
+        var lastDump = 0L
+        while (System.currentTimeMillis() < end) {
+            if (Ui.waitFor(text, 1_000)) return true
+            val now = System.currentTimeMillis()
+            if (now - lastDump > 20_000) {
+                android.util.Log.i("CI-CLOCK", "still waiting for '$text'")
+                Ui.dump()
+                lastDump = now
+            }
+        }
+        return false
     }
 
     /** The time labels the editor shows, e.g. "0:03" or "0:03 / 0:15". */
@@ -51,15 +72,25 @@ class PlaybackAdvancesRuntimeTest {
 
     @Test
     fun playingAdvancesTheClock() {
-        val uri = installTestVideo()
+        val uri = installTestVideo("ci-clock-video.mp4")
         val intent = Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
             .setDataAndType(uri, "video/mp4")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         ActivityScenario.launch<MainActivity>(intent).use {
-            assertTrue("format chooser not shown", Ui.waitFor("Choose a format", 30_000))
-            assertTrue("could not pick MP4", Ui.click("MP4"))
-            assertTrue("editor toolbar never showed 'Split'", Ui.waitFor("Split", 60_000))
+            assertTrue("format chooser not shown", waitFor("Choose a format", 90_000))
+            var opened = false
+            repeat(6) {
+                if (!opened) {
+                    Ui.click("MP4")
+                    opened = waitFor("Split", 20_000)
+                }
+            }
+            if (!opened) {
+                android.util.Log.i("CI-CLOCK", "the editor never showed its toolbar")
+                Ui.dump()
+            }
+            assertTrue("editor toolbar never showed 'Split'", opened)
             Thread.sleep(2_500)
             val before = clock()
             android.util.Log.i("CI-CLOCK", "before play: $before")
