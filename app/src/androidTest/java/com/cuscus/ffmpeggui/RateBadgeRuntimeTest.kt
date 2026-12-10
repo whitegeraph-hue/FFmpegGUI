@@ -92,7 +92,7 @@ class RateBadgeRuntimeTest {
      * picture. [clipSeconds] only turns the rate into the number a person asks for: how
      * long the whole clip takes to watch.
      */
-    private fun measure(name: String, clipSeconds: Double, seconds: Int) {
+    private fun measure(name: String, clipSeconds: Double, seconds: Int): Boolean {
         shell("logcat -c")
         ShellShot.take("$name-start")
         assertTrue("no play control in the editor", Ui.click("Play"))
@@ -126,7 +126,7 @@ class RateBadgeRuntimeTest {
         if (lines.size < 2) {
             log("$name: the preview wrote ${lines.size} CI-RATE line(s) in ${seconds}s of playing; nothing can be said about the rate")
             log("$name: badge=$badge, wall ${"%.1f".format(wallSeconds)} s")
-            return
+            return false
         }
 
         var clockMs = 0L
@@ -153,18 +153,22 @@ class RateBadgeRuntimeTest {
             "$name: gap first ${first.gapMs}ms last ${last.gapMs}ms min ${gaps.min()}ms max ${gaps.max()}ms, " +
                 "sought=$sought, player ${first.playerMs}->${last.playerMs}ms, wall ${"%.1f".format(wallSeconds)} s, badge=$badge",
         )
+        return true
     }
 
     @Test
     fun thePreviewPlaysTheHeavyClipTwice() {
         val uri = installVideo("ci-heavy-video.mp4", "ci-heavy-video.mp4")
+        val silent = mutableListOf<String>()
         withEditor(uri) {
-            measure("heavy run 1", 24.0, 12)
+            if (!measure("heavy run 1", 24.0, 12)) silent += "heavy run 1"
             ShellShot.take("heavy-run-1-end")
             Thread.sleep(3_000)
-            measure("heavy run 2", 24.0, 12)
+            if (!measure("heavy run 2", 24.0, 12)) silent += "heavy run 2"
             ShellShot.take("heavy-run-2-end")
         }
+        // Loud on purpose: a preview that writes nothing must not read as a green run.
+        assertTrue("no numbers came back from: $silent", silent.isEmpty())
     }
 
     /**
@@ -175,9 +179,11 @@ class RateBadgeRuntimeTest {
     @Test
     fun lightClipOnTheSameMachine() {
         val uri = installVideo("ci-test-video.mp4", "ci-light-control.mp4")
+        var measured = false
         withEditor(uri) {
-            measure("light", 8.0, 10)
+            measured = measure("light", 8.0, 10)
             ShellShot.take("light-end")
         }
+        assertTrue("the light clip produced no numbers", measured)
     }
 }
