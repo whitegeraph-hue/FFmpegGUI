@@ -44,6 +44,18 @@ jobs:
       - name: Core tests and app build
         run: ./gradlew :core:test :app:assembleDebug --stacktrace
 
+      # When a core test fails, the report has to leave the runner: the log is not
+      # readable from a task agent, so the XML is the only way to learn which test
+      # failed and on what assertion.
+      - name: Keep the core test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-test-results
+          path: core/build/test-results/
+          retention-days: 5
+          if-no-files-found: ignore
+
       # A step of its own: compiling the two variants at once runs the Kotlin
       # compiler out of memory on the runner, and the release build is only
       # needed as a file to sign.
