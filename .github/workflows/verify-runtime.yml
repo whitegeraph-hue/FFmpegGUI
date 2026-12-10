@@ -133,7 +133,7 @@ jobs:
           # One line: the runner runs each line in its own shell, so a multiline
           # script would lose rc and mask the result. Screenshots are pulled inside
           # the emulator session, before the runner kills the emulator.
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cuscus.ffmpeggui.RateBadgeRuntimeTest --stacktrace; rc=$?; mkdir -p ci-shots; adb pull /sdcard/ci-shots/ ci-shots/ || echo "no screenshots pulled (the test may have failed before writing any)"; adb logcat -d -s CI-RATE CI-A11Y > ci-shots/rate-log.txt; cp -r app/build/outputs/androidTest-results ci-shots/test-results; exit $rc
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cuscus.ffmpeggui.RateBadgeRuntimeTest --stacktrace; rc=$?; mkdir -p ci-shots; adb pull /sdcard/ci-shots/ ci-shots/ || echo "no screenshots pulled (the test may have failed before writing any)"; adb logcat -d -s CI-RATE CI-COPY CI-A11Y > ci-shots/rate-log.txt; cp -r app/build/outputs/androidTest-results ci-shots/test-results; exit $rc
 
       - uses: actions/upload-artifact@v4
         if: always()

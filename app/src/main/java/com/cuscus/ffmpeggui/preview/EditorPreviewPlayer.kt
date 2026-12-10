@@ -235,6 +235,8 @@ class EditorPreviewPlayer(context: Context) {
     private var copySource: String? = null
     private var copyHeight = 0
     private var copyArmed = false
+    /** When the copy gate last explained itself, so it says it once a second at most. */
+    private var copyLogNanos = 0L
     private var copySinceNanos = 0L
 
     /** Copies given up on in this edit: a copy that never caught up is not tried again. */
@@ -931,7 +933,21 @@ class EditorPreviewPlayer(context: Context) {
         if (!copyArmed && !copyShown) {
             if (!previewDegraded) return
             val size = copySizes[source] ?: return
-            if (!PreviewCopyPolicy.wantsCopy(frameRate, size.width, size.height, size.isVideo, size.isStill)) return
+            if (!PreviewCopyPolicy.wantsCopy(frameRate, size.width, size.height, size.isVideo, size.isStill)) {
+                // One line a second, so a copy that never arms says why: the rate it was
+                // given, the source's size, and what the policy made of them. Nothing
+                // about what the copy does depends on this.
+                if (now - copyLogNanos >= COPY_LOG_NANOS) {
+                    copyLogNanos = now
+                    android.util.Log.i(
+                        "CI-COPY",
+                        "no copy: rate=$frameRate size=${size.width}x${size.height} " +
+                            "video=${size.isVideo} still=${size.isStill} " +
+                            "copyHeight=${PreviewCopyPolicy.heightFor(frameRate, size.height)}",
+                    )
+                }
+                return
+            }
             val height = PreviewCopyPolicy.heightFor(frameRate, size.height)
             if (PreviewCopyPolicy.key(source, height) in copyRefused) return
             val copy = copies.ready(source, height)
@@ -1206,6 +1222,9 @@ class EditorPreviewPlayer(context: Context) {
 
         /** A copy that has not caught up by now is given up on (see stepCopy). */
         const val COPY_GIVE_UP_NANOS = 3_000_000_000L
+
+        /** How often a copy that never arms says why it did not (see stepCopy). */
+        const val COPY_LOG_NANOS = 1_000_000_000L
 
         /** How far behind the clock the player may fall and be waited for, rather than sought, ms. */
         const val MAX_LAG_MS = 2_000.0
