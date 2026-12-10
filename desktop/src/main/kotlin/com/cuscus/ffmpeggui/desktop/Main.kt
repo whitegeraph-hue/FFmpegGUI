@@ -235,10 +235,16 @@ fun main() = if (System.getenv("FFMPEGGUI_MODEL_WORKER") != null) {
                                         Text((if(short){if(controller.inspectedOutputMs!=null)"Edited frame · " else if(controller.player.frame!=null || controller.previewFrame!=null)"Rendered · " else "Source · "} else "")+File(project.sources[controller.selectedSource].path).name,maxLines=1,overflow=TextOverflow.Ellipsis,style=MaterialTheme.typography.titleSmall,modifier=Modifier.weight(1f))
                                         Text(if(short)"%.3f s output".format(java.util.Locale.US,(if(controller.player.engaged)controller.player.positionMs else project.outputAt(controller.position))/1000.0) else "${project.sources[controller.selectedSource].info.width} × ${project.sources[controller.selectedSource].info.height}",style=MaterialTheme.typography.labelSmall)
                                     }
-                                    Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(28.dp)).background(Color.Black),contentAlignment=Alignment.Center) {
-                                        val frame=controller.player.frame ?: controller.previewFrame ?: controller.sourceFrame
-                                        if(frame!=null)Image(frame,if(controller.player.frame!=null || controller.previewFrame!=null)"Rendered edit" else "Source frame, render to inspect effects",Modifier.fillMaxSize())
-                                        else Text(if(project.sources[controller.selectedSource].info.isVideo)"Reading frame…" else "Audio clip",color=Color.White)
+                                    Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center) {
+                                        // The picture keeps the project's shape, so the pane is the frame and not a
+                                        // wide strip of black with a small picture floating in it.
+                                        val info=project.sources[controller.selectedSource].info
+                                        val ratio=if(info.width>0 && info.height>0)info.width.toFloat()/info.height else 16f/9f
+                                        Box(Modifier.fillMaxSize().aspectRatio(ratio,matchHeightConstraintsFirst=true).clip(RoundedCornerShape(28.dp)).background(Color.Black),contentAlignment=Alignment.Center) {
+                                            val frame=controller.player.frame ?: controller.previewFrame ?: controller.sourceFrame
+                                            if(frame!=null)Image(frame,if(controller.player.frame!=null || controller.previewFrame!=null)"Rendered edit" else "Source frame, render to inspect effects",Modifier.fillMaxSize())
+                                            else Text(if(info.isVideo)"Reading frame…" else "Audio clip",color=Color.White)
+                                        }
                                     }
                                     if(!short)Text(if(controller.player.frame!=null)"Rendered preview · ${time(controller.player.positionMs)} / ${time(controller.player.durationMs)}" else if(controller.inspectedOutputMs!=null)"Edited frame · ${time(controller.inspectedOutputMs!!)} output · temporary MP4, no audio/motion" else if(controller.previewFrame!=null)"Rendered edit. Original unchanged." else "Source preview · Play edit renders first",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                     FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(0.dp)) {
