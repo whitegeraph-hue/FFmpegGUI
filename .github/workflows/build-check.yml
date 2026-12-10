@@ -42,7 +42,17 @@ jobs:
         run: bash scripts/fetch-ffmpeg-kit-next.sh
 
       - name: Core tests and app build
-        run: ./gradlew :core:test :app:assembleDebug --stacktrace
+        run: ./gradlew :core:test :app:assembleDebug --stacktrace 2>&1 | tee build.log
+
+      # The compiler's own words, as a file: the log itself cannot be read from here.
+      - name: Keep the build log when it fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-check-log
+          path: build.log
+          retention-days: 5
+          if-no-files-found: ignore
 
       # When a core test fails, the report has to leave the runner: the log is not
       # readable from a task agent, so the XML is the only way to learn which test
