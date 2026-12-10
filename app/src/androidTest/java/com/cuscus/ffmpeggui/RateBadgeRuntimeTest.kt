@@ -59,6 +59,12 @@ class RateBadgeRuntimeTest {
      * every window is asked, not only that one.
      */
     private fun nodesWith(text: String): List<android.view.accessibility.AccessibilityNodeInfo> {
+        // Without this flag the windows of the app are not handed out at all, and
+        // every lookup comes back empty: the first attempts read nothing for this
+        // reason, not because the app was quiet.
+        ui.serviceInfo = ui.serviceInfo.apply {
+            flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
         val out = mutableListOf<android.view.accessibility.AccessibilityNodeInfo>()
         ui.windows.forEach { w -> w.root?.findAccessibilityNodeInfosByText(text)?.let { out += it } }
         ui.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.let { out += it }
