@@ -106,13 +106,19 @@ class PlaybackAdvancesRuntimeTest {
                 if (second == 2) shot("clock-early")
                 if (second == 5) shot("clock-late")
             }
-            val positions = samples.mapNotNull { (_, labels) -> labels.mapNotNull { seconds(it) }.maxOrNull() }
-            val low = positions.minOrNull()
-            val high = positions.maxOrNull()
-            assertTrue("the editor shows no clock at all: " + samples, low != null && high != null)
+            // The editor shows two times: the position and the clip length. The
+            // length never changes, so the position is the smaller of the two.
+            val all = samples.flatMap { (_, labels) -> labels.mapNotNull { seconds(it) } }
+            val length = all.maxOrNull()
+            val positions = samples.mapNotNull { (_, labels) ->
+                labels.mapNotNull { seconds(it) }.filter { it != length }.minOrNull()
+            }
+            assertTrue("the editor shows no position at all: " + samples, positions.isNotEmpty())
+            val distinct = positions.distinct()
+            android.util.Log.i("CI-CLOCK", "positions: " + positions + " distinct " + distinct)
             assertTrue(
-                "the clock did not move while playing: " + samples,
-                high!! - low!! >= 3,
+                "the position never changed while playing: " + samples,
+                distinct.size >= 3,
             )
         }
     }
