@@ -3,6 +3,7 @@ package com.cuscus.ffmpeggui.core.preview
 import com.cuscus.ffmpeggui.core.model.SpeedCurve
 import com.cuscus.ffmpeggui.core.model.Transition
 import com.cuscus.ffmpeggui.core.preview.PreviewTimeline.SegmentTiming
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -118,6 +119,27 @@ class PreviewSession(
     private var loaded: Int = -1
     private var playing: Boolean = false
 
+    /** Where the picture is, in output time, while the preview plays. */
+    private var outputClockMs: Double = 0.0
+
+    /** True when the picture is shown by seeking from frame to frame rather than played. */
+    var stepping: Boolean = false
+        private set
+
+    private var lastStepNanos = 0L
+    private var lastSeekNanos = 0L
+    private var appliedRate = Float.NaN
+
+    // The ladder's own state: what the engine has dropped, and the rung held.
+    private var statsNanos = 0L
+    private var statsDropped = 0L
+    private var measured = 0f
+    private var heldRung = 0f
+    private var downReads = 0
+    private var upReads = 0
+    private var badReads = 0
+    private var goodReads = 0
+
     /** Length of the playing sequence, before speed. */
     val mediaDurationMs: Long get() = timeline.mediaDurationMs
 
@@ -178,12 +200,197 @@ class PreviewSession(
 
     fun play() {
         playing = true
+        // The clock starts from the picture, not from wherever it was left.
+        outputClockMs = timeline.outputMs(snapshot().mediaMs).toDouble()
+        statsNanos = 0L
         sink.play()
     }
 
     fun pause() {
-        playing = false
+        if (playing) {
+            playing = false
+            // Leave the engine on the frame the clock had reached.
+            seekToMedia(timeline.mediaMsForOutput(outputClockMs.toLong()))
+        }
         sink.pause()
+    }
+
+    /**
+     * Moves the clock on by [elapsedMs] and makes the engine follow it. This is the
+     * part of the preview the phone and the laptop share: the engine is told where to
+     * be, it is never asked what time it is. [nowNanos] is a monotonic clock, used to
+     * pace seeks and to space the readings the frame-rate ladder is decided on.
+     */
+    fun advance(elapsedMs: Double, nowNanos: Long): SessionSnapshot {
+        if (clips.isEmpty()) return SessionSnapshot(finished = true)
+        if (!playing) return snapshot()
+        val state = sink.engineState
+        readFrameStats(nowNanos)
+        // A loading engine holds the clock, so that it does not run ahead of the picture.
+        val loading = !stepping && state == EngineState.Buffering
+        if (!loading) outputClockMs += elapsedMs.coerceAtMost(MAX_TICK_MS)
+        // The end: the preview starts over, as a player on repeat would.
+        if (outputClockMs >= timeline.outputDurationMs) outputClockMs = 0.0
+        val targetMs = timeline.mediaMsForOutput(outputClockMs.toLong())
+        val target = timeline.locate(targetMs)
+        val rate = timeline.rateAt(targetMs)
+        val targetClip = clips[target.segment.coerceIn(0, clips.lastIndex)]
+        // Backwards, or faster than an engine plays: the picture is stepped instead.
+        stepping = timeline.playsBackwards(target.segment) || rate < MIN_ENGINE_RATE || rate > MAX_ENGINE_RATE
+        if (stepping) {
+            sink.pause()
+            if (nowNanos - lastStepNanos >= STEP_INTERVAL_NANOS) {
+                lastStepNanos = nowNanos
+                seekPlayer(target)
+            }
+            return snapshotAt(targetMs)
+        }
+        if (appliedRate != rate) {
+            appliedRate = rate
+            sink.setRate(rate, targetClip.keepPitch && sink.capabilities.keepPitch)
+        }
+        sink.play()
+        // Follow the engine while it is where the clock expects it, also across a cut,
+        // which it plays on its own; otherwise move it there.
+        val index = sink.clipIndex.coerceIn(0, clips.lastIndex)
+        val engineClip = clips[index]
+        val consumed = (sink.positionMs - engineClip.clip.inMs).coerceIn(0L, engineClip.lengthMs)
+        val engineMediaMs = starts[index] + consumed
+        val engineOutputMs = timeline.outputMs(engineMediaMs).toDouble()
+        val drift = engineOutputMs - outputClockMs
+        // An engine that falls behind a little is waited for: seeking it would make it
+        // start decoding again and fall further behind.
+        val behind = drift < 0 && -drift <= MAX_LAG_MS && state == EngineState.Ready
+        if (abs(drift) <= DRIFT_MS || behind) {
+            outputClockMs = engineOutputMs
+            segment = index
+            return snapshotAt(engineMediaMs)
+        }
+        if (nowNanos - lastSeekNanos >= RESEEK_NANOS) {
+            lastSeekNanos = nowNanos
+            seekPlayer(target)
+        }
+        return snapshotAt(targetMs)
+    }
+
+    /** Puts the engine on [point], without loading anything: the sequence is already there. */
+    private fun seekPlayer(point: PreviewTimeline.MediaPoint) {
+        val clip = clips.getOrNull(point.segment) ?: return
+        sink.seekTo(clip.clip.inMs + point.offsetMs)
+        segment = point.segment
+        loaded = point.segment
+    }
+
+    /**
+     * Reads what the engine has dropped since the last reading and holds a rung of
+     * the ladder on it. Stepping down happens quickly, stepping back up only after a
+     * steady spell, so one slow moment does not move the picture down and up again.
+     */
+    private fun readFrameStats(nowNanos: Long) {
+        val stats = sink.frameStats
+        val dropped = stats.droppedFrames
+        if (statsNanos == 0L) {
+            statsNanos = nowNanos
+            statsDropped = dropped
+            if (stats.sourceFps > 0f) measured = stats.sourceFps
+            if (heldRung <= 0f) heldRung = cadence.target(measured, sink.capabilities.fpsCeiling)
+            return
+        }
+        val seconds = (nowNanos - statsNanos) / 1_000_000_000.0
+        if (seconds < STATS_WINDOW_SECONDS) return
+        val lost = (dropped - statsDropped).coerceAtLeast(0L) / seconds
+        statsDropped = dropped
+        statsNanos = nowNanos
+        val source = if (stats.sourceFps > 0f) stats.sourceFps else measured
+        if (source <= 0f) return
+        val shown = (source - lost).coerceIn(0.0, source.toDouble()).toFloat()
+        measured = if (measured <= 0f) shown else measured * (1f - SMOOTHING) + shown * SMOOTHING
+        // Is the picture being shown at the rate it is meant to run at? His own number
+        // is the aim when he set one, but never above the footage's own rate.
+        val aim = when (val asked = cadence) {
+            is Cadence.Manual -> minOf(asked.fps, source)
+            Cadence.Automatic -> source
+        }
+        if (aim > 0f) {
+            if (measured >= aim * DEGRADED_SHARE) {
+                badReads = 0
+                goodReads++
+                if (goodReads >= GOOD_AFTER) degraded = false
+            } else {
+                goodReads = 0
+                badReads++
+                if (badReads >= BAD_AFTER) degraded = true
+            }
+        }
+        val wanted = cadence.target(measured, sink.capabilities.fpsCeiling)
+        if (heldRung <= 0f) {
+            heldRung = wanted
+            return
+        }
+        when {
+            wanted < heldRung - HALF_A_RUNG -> {
+                upReads = 0
+                downReads++
+                if (downReads >= DOWN_AFTER) {
+                    heldRung = wanted
+                    downReads = 0
+                }
+            }
+            wanted > heldRung + HALF_A_RUNG -> {
+                downReads = 0
+                upReads++
+                if (upReads >= UP_AFTER) {
+                    heldRung = wanted
+                    upReads = 0
+                }
+            }
+            else -> {
+                downReads = 0
+                upReads = 0
+            }
+        }
+    }
+
+    /** What the engine is managing, in frames a second. */
+    val measuredFps: Float get() = measured
+
+    /** The rate the preview is holding now. */
+    val frameRate: Float
+        get() = if (heldRung > 0f) heldRung else cadence.target(measured, sink.capabilities.fpsCeiling)
+
+    /**
+     * True when the machine cannot show the footage at the rate it is meant to run at,
+     * so frames are being thrown away. Decided on the readings, not on the aim: the
+     * automatic cadence deliberately aims below what the machine manages, and that is
+     * not a degraded picture. It takes two bad readings to say so and four good ones to
+     * take it back, so a single stutter does not put a badge on his clip.
+     */
+    var degraded: Boolean = false
+        private set
+
+    /** The instant at [mediaMs] of the sequence, worked out from the timeline alone. */
+    private fun snapshotAt(mediaMs: Long): SessionSnapshot {
+        if (clips.isEmpty()) return SessionSnapshot(finished = true)
+        val index = timeline.locate(mediaMs).segment.coerceIn(0, clips.lastIndex)
+        val clip = clips[index]
+        val timing = timings[index]
+        val consumed = (mediaMs - starts[index]).coerceIn(0L, clip.lengthMs)
+        val playedMs = timing.consumedOffsetMs(consumed.toDouble())
+        val playedLength = timing.playedLengthMs()
+        val progress = if (playedLength > 0.0) (playedMs / playedLength).coerceIn(0.0, 1.0).toFloat() else 0f
+        val handover = handoverAt(consumed, clip, index)
+        return SessionSnapshot(
+            segment = index,
+            mediaMs = mediaMs,
+            fileMs = clip.clip.inMs + consumed,
+            progress = progress,
+            fadeLevel = clipFade(clip, playedMs, playedLength),
+            transition = handover?.first,
+            transitionProgress = handover?.second ?: 0f,
+            incoming = handover?.third ?: -1,
+            incomingFileMs = handover?.let { clips[it.third].clip.inMs } ?: 0L,
+            finished = index == clips.lastIndex && consumed >= clip.lengthMs,
+        )
     }
 
     /** The instant the picture is at now, worked out from where the engine actually is. */
@@ -241,18 +448,34 @@ class PreviewSession(
     }
 
     /** The transition running right now, if any: its kind, how far through it is, and the clip coming in. */
-    private fun handoverAt(consumed: Long, clip: SessionClip): Triple<Transition, Float, Int>? {
+    private fun handoverAt(consumed: Long, clip: SessionClip, index: Int = segment): Triple<Transition, Float, Int>? {
         val transition = clip.transition ?: return null
-        val overlap = timeline.overlaps.getOrNull(segment) ?: 0L
+        val overlap = timeline.overlaps.getOrNull(index) ?: 0L
         if (overlap <= 0L) return null
         val from = clip.lengthMs - overlap
         if (consumed < from) return null
         val progress = ((consumed - from).toFloat() / overlap.toFloat()).coerceIn(0f, 1f)
-        val incoming = segment + 1
+        val incoming = index + 1
         if (incoming > clips.lastIndex) return null
         return Triple(transition, progress, incoming)
     }
 }
+
+private const val MAX_TICK_MS = 250.0
+private const val MIN_ENGINE_RATE = 0.1f
+private const val MAX_ENGINE_RATE = 6f
+private const val DRIFT_MS = 300.0
+private const val MAX_LAG_MS = 2_000.0
+private const val RESEEK_NANOS = 500_000_000L
+private const val STEP_INTERVAL_NANOS = 80_000_000L
+private const val STATS_WINDOW_SECONDS = 1.0
+private const val SMOOTHING = 0.4f
+private const val DOWN_AFTER = 2
+private const val BAD_AFTER = 2
+private const val GOOD_AFTER = 4
+private const val DEGRADED_SHARE = 0.9f
+private const val UP_AFTER = 6
+private const val HALF_A_RUNG = 0.5f
 
 /** The frame rate the editor shows in its readout, as whole frames a second. */
 fun Float.asFpsLabel(): String = "${roundToInt()} fps"

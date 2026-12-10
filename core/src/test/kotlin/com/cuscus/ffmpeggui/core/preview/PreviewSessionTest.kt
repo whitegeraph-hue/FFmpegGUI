@@ -24,6 +24,12 @@ private class FakeSink(override val capabilities: SinkCapabilities = SinkCapabil
     override fun seekTo(fileMs: Long) { position = fileMs; calls += "seek:$fileMs" }
     override fun setRate(rate: Float, keepPitch: Boolean) { this.rate = rate; calls += "rate:$rate:$keepPitch" }
     override fun setGain(gain: Float) { level = gain }
+    var state: EngineState = EngineState.Ready
+    var index: Int = 0
+    var stats: SinkFrameStats = SinkFrameStats()
+    override val engineState: EngineState get() = state
+    override val clipIndex: Int get() = index
+    override val frameStats: SinkFrameStats get() = stats
     override fun release() { calls += "release" }
 }
 
@@ -103,6 +109,117 @@ class PreviewSessionTest {
         sink.position = 500; assertEquals(0.5f, session.snapshot().fadeLevel, 0.01f)
         sink.position = 2000; assertEquals(1f, session.snapshot().fadeLevel, 0.001f)
         sink.position = 3500; assertEquals(0.5f, session.snapshot().fadeLevel, 0.01f)
+    }
+
+    @Test
+    fun `the heads the sink is given are the ones the player's own timeline works out`() {
+        // The editor still reads its item offsets from its own timeline. If the two ever
+        // disagree a seek lands off by the difference, so the agreement is pinned here.
+        val transition = Transition(TransitionKind.FADE, durationMs = 1_000)
+        val session = PreviewSession(
+            FakeSink(),
+            listOf(clip("a", 4_000, transition = transition), clip("b", 4_000), clip("c", 2_000)),
+        )
+        val playerSide = PreviewTimeline(
+            listOf(
+                PreviewTimeline.SegmentTiming(lengthMs = 4_000, transition = transition),
+                PreviewTimeline.SegmentTiming(lengthMs = 4_000),
+                PreviewTimeline.SegmentTiming(lengthMs = 2_000),
+            ),
+        )
+        val expected = listOf(0, 1, 2).map { playerSide.incomingFootageMs(it) }
+        assertEquals(expected, session.heads())
+        assertTrue("the clip after a fade starts into its footage: $expected", expected[1] > 0L)
+    }
+
+    @Test
+    fun `the clock waits for an engine that is still loading`() {
+        val sink = FakeSink()
+        sink.state = EngineState.Buffering
+        val session = PreviewSession(sink, listOf(clip("a", 4_000)))
+        session.play()
+        var frame = session.snapshot()
+        repeat(10) {
+            frame = session.advance(16.0, it * 16_000_000L)
+        }
+        assertTrue("the clock ran ahead of a loading engine: ${frame.mediaMs}", frame.mediaMs < 50L)
+    }
+
+    @Test
+    fun `the clock follows the engine when the engine is where it should be`() {
+        val sink = FakeSink()
+        val session = PreviewSession(sink, listOf(clip("a", 4_000)))
+        session.play()
+        // The engine has played on a quarter of a second while the clock was where it left it.
+        sink.position = 250L
+        val frame = session.advance(250.0, 16_000_000L)
+        assertEquals(250L, frame.mediaMs)
+    }
+
+    @Test
+    fun `the clock starts over at the end rather than running past it`() {
+        val sink = FakeSink()
+        sink.state = EngineState.Ended
+        val session = PreviewSession(sink, listOf(clip("a", 1_000)))
+        session.play()
+        sink.position = 1_000L
+        var previous = session.snapshot().mediaMs
+        var wrapped = false
+        var now = 0L
+        repeat(80) {
+            now += 16_000_000L
+            val frame = session.advance(16.0, now)
+            assertTrue("the clock ran past the end: ${frame.mediaMs}", frame.mediaMs <= 1_000L)
+            if (frame.mediaMs < previous) wrapped = true
+            previous = frame.mediaMs
+        }
+        assertTrue("the clock never started over", wrapped)
+    }
+
+    @Test
+    fun `a clip running backwards is stepped, not played`() {
+        val sink = FakeSink()
+        val reversed = SessionClip(clip = SinkClip(PreviewSource("a")), lengthMs = 4_000, reversed = true)
+        val session = PreviewSession(sink, listOf(reversed))
+        session.play()
+        session.advance(16.0, 16_000_000L)
+        assertTrue(session.stepping)
+        assertTrue("the engine is paused while stepping: ${sink.calls}", sink.calls.contains("pause"))
+    }
+
+    @Test
+    fun `the ladder steps down when the engine cannot hold the rate`() {
+        val sink = FakeSink()
+        sink.stats = SinkFrameStats(droppedFrames = 0L, sourceFps = 60f)
+        val session = PreviewSession(sink, listOf(clip("a", 20_000)))
+        session.play()
+        var now = 0L
+        // A second at a time, the engine throwing away two frames in three.
+        for (step in 1..4) {
+            now += 1_000_000_000L
+            sink.stats = SinkFrameStats(droppedFrames = 40L * step, sourceFps = 60f)
+            sink.position = 1_000L * step
+            session.advance(1_000.0, now)
+        }
+        assertTrue("it held ${session.frameRate} fps while dropping two frames in three", session.degraded)
+        assertTrue("the rung did not move: ${session.frameRate}", session.frameRate < 60f)
+    }
+
+    @Test
+    fun `one slow reading does not move the picture down a rung`() {
+        val sink = FakeSink()
+        sink.stats = SinkFrameStats(droppedFrames = 0L, sourceFps = 60f)
+        val session = PreviewSession(sink, listOf(clip("a", 20_000)))
+        session.play()
+        var now = 0L
+        now += 1_000_000_000L
+        session.advance(1_000.0, now)
+        val top = session.frameRate
+        now += 1_000_000_000L
+        sink.stats = SinkFrameStats(droppedFrames = 40L, sourceFps = 60f)
+        session.advance(1_000.0, now)
+        assertEquals(top, session.frameRate, 0.01f)
+        assertFalse(session.degraded)
     }
 
     @Test

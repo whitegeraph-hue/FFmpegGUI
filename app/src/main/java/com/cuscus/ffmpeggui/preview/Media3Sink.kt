@@ -9,9 +9,13 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DecoderReuseEvaluation
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import com.cuscus.ffmpeggui.core.preview.EngineState
 import com.cuscus.ffmpeggui.core.preview.PreviewSink
 import com.cuscus.ffmpeggui.core.preview.PreviewSource
 import com.cuscus.ffmpeggui.core.preview.SinkCapabilities
+import com.cuscus.ffmpeggui.core.preview.SinkFrameStats
 import com.cuscus.ffmpeggui.core.preview.SinkClip
 import kotlin.math.abs
 
@@ -69,7 +73,44 @@ class Media3Sink(
             return clip.inMs + head + player.currentPosition.coerceAtLeast(0L)
         }
 
+    /** What the session's clock and ladder are told the engine is doing. */
+    override val engineState: EngineState
+        get() = when (player.playbackState) {
+            Player.STATE_BUFFERING -> EngineState.Buffering
+            Player.STATE_ENDED -> EngineState.Ended
+            else -> EngineState.Ready
+        }
+
+    /** Which clip of the sequence the player is on, so the clock knows where it is after a cut. */
+    override val clipIndex: Int
+        get() = player.currentMediaItemIndex.coerceAtLeast(0)
+
+    /**
+     * The frames the player has thrown away, and the footage's own rate: the only
+     * honest measure of whether this phone can show the preview at the rate it is
+     * meant to run at. Frames dropped are counted whatever the build, not only in a
+     * debug one: the ladder is decided on them.
+     */
+    override val frameStats: SinkFrameStats
+        get() = SinkFrameStats(droppedFrames = droppedFrames, sourceFps = sourceFps)
+
+    private var droppedFrames = 0L
+    private var sourceFps = 0f
+
     init {
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, dropped: Int, elapsedMs: Long) {
+                droppedFrames += dropped
+            }
+
+            override fun onVideoInputFormatChanged(
+                eventTime: AnalyticsListener.EventTime,
+                format: androidx.media3.common.Format,
+                decoderReuseEvaluation: DecoderReuseEvaluation?,
+            ) {
+                if (format.frameRate > 0f) sourceFps = format.frameRate
+            }
+        })
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) onClipEnded?.invoke()

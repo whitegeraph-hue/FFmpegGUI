@@ -14,6 +14,25 @@ package com.cuscus.ffmpeggui.core.preview
  * fades, the transitions and the cadence. Those are [PreviewSession]'s, so that a
  * phone and a laptop behave the same way because they run the same code.
  */
+/** What the engine is doing, so the session can decide whether its clock runs. */
+enum class EngineState {
+    /** Playing, or ready to: the picture moves. */
+    Ready,
+
+    /** Loading: the clock waits for it rather than running ahead of the picture. */
+    Buffering,
+
+    /** At the end of what it was given; it does not repeat on its own. */
+    Ended,
+}
+
+/**
+ * What the engine has thrown away: the only honest measure of whether the machine
+ * can hold the frame rate. [sourceFps] is the footage's own rate, when the engine
+ * knows it (0 when it does not).
+ */
+data class SinkFrameStats(val droppedFrames: Long = 0L, val sourceFps: Float = 0f)
+
 data class PreviewSource(val id: String)
 
 /** One clip as an engine loads it: which file, which part of it, and whether it is a still. */
@@ -82,6 +101,15 @@ interface PreviewSink {
 
     /** The picture's size, once it is known. */
     var onVideoSize: ((width: Int, height: Int) -> Unit)?
+
+    /** What the engine is doing now. */
+    val engineState: EngineState get() = EngineState.Ready
+
+    /** Which clip of the sequence the engine is on. */
+    val clipIndex: Int get() = 0
+
+    /** Frames it has dropped so far, and the footage's own rate. */
+    val frameStats: SinkFrameStats get() = SinkFrameStats()
 
     fun release()
 }
