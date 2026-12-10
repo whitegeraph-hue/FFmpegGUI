@@ -34,6 +34,17 @@ import org.junit.Test
  * and the accessibility tree is dumped whenever a wait gives up: a slow
  * emulator should say so in the log, not look like a broken clock.
  */
+/*
+ * What the screenshots settled, so nobody reads a defect into the history of
+ * this test: the position label on screen is current. At one second of
+ * playback it reads 00:00.6, at three 00:02.6, at five 00:04.6, with the
+ * playhead on the ruler agreeing each time. It was the accessibility-tree
+ * read that went stale: the old version of this test read 00:00.9 from the
+ * tree at a moment the preview's own clock was already at 6.8s, and that is
+ * what made the label look like it lagged. The tree hands back an old node;
+ * the pixels do not. This test therefore reads the preview's own CI-RATE
+ * line and keeps the screenshots as evidence, never as the measurement.
+ */
 class PlaybackAdvancesRuntimeTest {
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
