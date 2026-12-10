@@ -83,15 +83,23 @@ class ShowcaseScreensTest {
             Thread.sleep(2_500)
             ShellShot.take("showcase-2-timeline")
 
-            Ui.click("+ Effect")
-            Thread.sleep(2_500)
-            ShellShot.take("showcase-3-effects")
-
-            instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
-            Thread.sleep(1_500)
+            // The export sheet first, straight from the editor: a sheet that is open
+            // covers the screen, so leaving it for last would need a way out of it that
+            // this test does not have.
             if (!Ui.click("Export")) Ui.clickScrolling("Export")
             Thread.sleep(3_000)
-            ShellShot.take("showcase-4-export")
+            ShellShot.take("showcase-3-export")
+
+            // Back out of the sheet, then open the effect lane. A panel that did not
+            // open is worth saying out loud rather than photographing the same screen
+            // twice: the label check below is what tells the two apart.
+            instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            Thread.sleep(2_000)
+            val opened = Ui.click("+ Effect")
+            Thread.sleep(2_500)
+            val labels = Ui.texts()
+            android.util.Log.i("CI-SHOWCASE", "effect lane clicked=$opened, labels now: " + labels.take(20))
+            ShellShot.take("showcase-4-effects")
         }
     }
 }
