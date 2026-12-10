@@ -7,7 +7,7 @@ import java.util.prefs.Preferences
 data class DesktopWorkspace(
     val inspectorWidth:Int=330,
     val railWidth:Int=164,
-    val timelineHeight:Int=204,
+    val timelineHeight:Int=168,
     val paneOrder:List<String> = listOf("tools","preview","inspector"),
     val timelineTop:Boolean=false,
     val accent:String="008577",

@@ -15,10 +15,10 @@ import java.io.File
 internal object DesktopRecovery {
 
     /** The launch line for [entries], or null when there is nothing to recover. */
-    fun launchNotice(entries: List<File>, names: List<String> = entries.map { it.name }): String? = when {
+    fun launchNotice(entries: List<File>): String? = when {
         entries.isEmpty() -> null
-        entries.size == 1 -> "Unsaved work from an earlier session is saved on this machine."
-        else -> "${entries.size} automatic saves are saved on this machine."
+        entries.size == 1 -> "1 automatic save from an earlier session."
+        else -> "${entries.size} automatic saves from earlier sessions."
     }
 
     /** True when the editor should open the recovery list by itself. Never: the user opens it. */

@@ -12,15 +12,15 @@ class DesktopRecoveryTest {
         assertNull(DesktopRecovery.launchNotice(emptyList()))
     }
 
-    @Test fun oneSaveIsOfferedWithoutACount() {
+    @Test fun oneSaveReadsLikeAPersonWroteIt() {
         val line = DesktopRecovery.launchNotice(listOf(File("edit-1.ffgui.json")))
-        assertNotNull(line)
-        assertFalse(line!!.contains("1 automatic saves"))
+        assertEquals("1 automatic save from an earlier session.", line)
     }
 
-    @Test fun severalSavesAreCounted() {
+    @Test fun severalSavesAreCountedAndPlural() {
         val line = DesktopRecovery.launchNotice((1..3).map {File("edit-$it.ffgui.json")})
-        assertTrue(line!!.contains("3 automatic saves"))
+        assertEquals("3 automatic saves from earlier sessions.", line)
+        assertFalse(DesktopRecovery.launchNotice((1..2).map {File("edit-$it.ffgui.json")})!!.contains("sessions are"))
     }
 
     @Test fun theListNeverOpensByItselfOnLaunch() {

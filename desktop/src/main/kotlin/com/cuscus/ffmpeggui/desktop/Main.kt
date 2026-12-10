@@ -72,7 +72,7 @@ fun main() = if (System.getenv("FFMPEGGUI_MODEL_WORKER") != null) {
     var workspace by remember {mutableStateOf(workspaceStore.load())}
     var showWorkspace by remember {mutableStateOf(false)}
     var inspectorExpanded by remember {mutableStateOf(false)}
-    var showSettings by remember {mutableStateOf(false)}
+    var showSettings by remember {mutableStateOf(System.getenv("FFMPEGGUI_SETTINGS")!=null)}
     var playbackNotice by remember {mutableStateOf<String?>(null)}
     var showCommands by remember {mutableStateOf(false)}
     var showMarkers by remember {mutableStateOf(false)}
@@ -163,7 +163,9 @@ fun main() = if (System.getenv("FFMPEGGUI_MODEL_WORKER") != null) {
                 val compact=maxWidth<1490.dp
                 val narrow=maxWidth<1150.dp
                 val short=maxHeight<720.dp
-                val timelineLimit=(maxHeight.value*(if(short).26f else .36f)).toInt().coerceAtLeast(120)
+                // The picture is the reason to open the editor, so the timeline takes a smaller
+                // share on a small window and stops growing on a big one: extra height goes to the preview.
+                val timelineLimit=(maxHeight.value*(if(short).20f else .28f)).toInt().coerceIn(120,240)
                 Column(Modifier.padding(if(short)12.dp else 16.dp),verticalArrangement=Arrangement.spacedBy(if(short)8.dp else 10.dp)) {
                     @Composable fun RowScope.ProjectActions() {
                         workspace.projectToolbar.forEach {action->when(action) {
@@ -384,6 +386,13 @@ fun main() = if (System.getenv("FFMPEGGUI_MODEL_WORKER") != null) {
                             Button(onClick={showSettings=false;showWorkspace=true}){Text("Customize workspace")}
                             Text("Appearance",style=MaterialTheme.typography.titleMedium)
                             Row(verticalAlignment=Alignment.CenterVertically){Switch(lightTheme,{lightTheme=it;preferences.putBoolean("lightTheme",it)});Spacer(Modifier.width(10.dp));Text("Light theme")}
+                            Text("Preview quality",style=MaterialTheme.typography.titleMedium)
+                            Text("Editing reads a preview. Export always reads your original files at the quality you chose, so this only changes how the editor feels.")
+                            FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {PreviewQuality.entries.forEach {q->FilterChip(controller.previewQuality==q,{controller.usePreviewQuality(q);preferences.put("previewQuality",q.name)},label={Text(q.title)})}}
+                            Text(controller.previewQuality.detail,style=MaterialTheme.typography.bodySmall)
+                            Text(controller.previewCopyStatus,style=MaterialTheme.typography.bodySmall)
+                            Text("Preview copies live in your cache folder, never in a project or an export. A copy is made only for the files you opened, one at a time, in the background, and is skipped when the disk is short.",style=MaterialTheme.typography.bodySmall)
+                            TextButton(onClick={controller.clearPreviewCopies()}){Text("Delete preview copies")}
                             Text("Offline models",style=MaterialTheme.typography.titleMedium)
                             Text("Import and manage speech, subject and sound models locally. Models are never downloaded automatically.")
                             FilledTonalButton(onClick={controller.tab="Models";showSettings=false}){Text("Manage models")}
@@ -394,13 +403,6 @@ fun main() = if (System.getenv("FFMPEGGUI_MODEL_WORKER") != null) {
                             TextButton(onClick={showMarkers=true;showSettings=false},enabled=controller.project!=null){Text("Timeline markers")}
                             Text("Preview",style=MaterialTheme.typography.titleMedium)
                             Text("Play edit renders the edited result first, then plays it with sound. Edits invalidate that render. Source view does not show effects live.")
-                            Text("Preview quality",style=MaterialTheme.typography.titleMedium)
-                            Text("Editing reads a preview. Export always reads your original files at the quality you chose, so this only changes how the editor feels.")
-                            FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {PreviewQuality.entries.forEach {q->FilterChip(controller.previewQuality==q,{controller.usePreviewQuality(q);preferences.put("previewQuality",q.name)},label={Text(q.title)})}}
-                            Text(controller.previewQuality.detail,style=MaterialTheme.typography.bodySmall)
-                            Text(controller.previewCopyStatus,style=MaterialTheme.typography.bodySmall)
-                            Text("Preview copies live in your cache folder, never in a project or an export. A copy is made only for the files you opened, one at a time, in the background, and is skipped when the disk is short.",style=MaterialTheme.typography.bodySmall)
-                            TextButton(onClick={controller.clearPreviewCopies()}){Text("Delete preview copies")}
                             Text("Current shortcuts: "+workspace.shortcuts.entries.filter {it.value.isNotBlank()}.joinToString("; ") {"${it.key}: ${it.value}"}+". Timeline shortcuts run after clicking the timeline, not while typing in fields. Project Undo/Redo do not run while typing in fields. Customize these in Customize workspace. Escape clears clip selection or cancels a drag. Click or drag the ruler to stop playback, seek and focus the timeline. Release stays paused. Click inside a clip to select and seek; double-click to open controls. Source in/out follow source time, including reverse. Transitions move with their clip. Drag near a timeline edge to auto-scroll.",style=MaterialTheme.typography.bodySmall)
                             Text("Automatic recovery: edits save locally after a short pause and on normal close, even without a project filename. Recover reopens automatic saves. Save project keeps a separate manual copy. Sources must stay in place. Power loss can lose the most recent edits before the save finishes. Unapplied dialog drafts are not project edits.")
                             Text("Development preview. Not every mobile feature is available yet. Original files are never edited.",style=MaterialTheme.typography.bodySmall)
