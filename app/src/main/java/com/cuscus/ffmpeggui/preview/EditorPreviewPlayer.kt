@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
+import android.os.Build
 import android.util.Log
 import java.io.File
 import androidx.annotation.OptIn
@@ -226,7 +227,10 @@ class EditorPreviewPlayer(context: Context) {
         reversePlayer,
         // What the screen can present is the ladder's top: with no ceiling it was asked
         // to aim at nothing, and held whatever it was first given.
-        screenFps = context.resources.displayMetrics.refreshRate,
+        // DisplayMetrics.refreshRate is gone from the SDK the app builds against, so the
+        // screen's rate comes from its mode. Below API 30 there is no display on the
+        // context: sixty is the answer every screen of that age would have given.
+        screenFps = if (Build.VERSION.SDK_INT >= 30) context.display?.mode?.refreshRate ?: 60f else 60f,
     )
 
     /** The shared preview session: it owns the sequence and how each clip plays. */
