@@ -314,6 +314,17 @@ class EditorPreviewPlayer(context: Context) {
                         DebugBench.audioDecoder = decoderName
                     }
 
+                    override fun onVideoDecoderInitialized(
+                        eventTime: AnalyticsListener.EventTime,
+                        decoderName: String,
+                        initializedTimestampMs: Long,
+                        initializationDurationMs: Long,
+                    ) {
+                        // Which decoder is showing the picture decides what a slow preview
+                        // means: a chip's decoder means the cost is elsewhere (see CI-COPY).
+                        Log.i("CI-COPY", "video decoder: $decoderName")
+                    }
+
                     override fun onAudioInputFormatChanged(
                         eventTime: AnalyticsListener.EventTime,
                         format: androidx.media3.common.Format,
@@ -930,29 +941,38 @@ class EditorPreviewPlayer(context: Context) {
     private fun stepCopy(segment: Int, fileMs: Long, transitionRunning: Boolean, now: Long) {
         val clip = clips.getOrNull(segment) ?: return stopCopy()
         val source = clip.uri.toString()
+        val size = copySizes[source]
+        // The gate is the keeps-time reading the badge is decided on, measured on this
+        // machine: a rate the preview is holding says what it is aiming at, not what it
+        // is managing, so on a phone that cannot decode the footage it never opens.
+        val wants = size != null && PreviewCopyPolicy.wantsCopy(!previewDegraded, size.width, size.height, size.isVideo, size.isStill)
+        val height = size?.let { PreviewCopyPolicy.heightFor(frameRate, it.height) } ?: 0
+        if (now - copyLogNanos >= COPY_LOG_NANOS) {
+            // One line a second, so a copy that never arms says why: every input the gate
+            // reads, and what became of the copy it asked for. Nothing about what the copy
+            // does depends on this.
+            copyLogNanos = now
+            android.util.Log.i(
+                "CI-COPY",
+                "copy gate: source=${source.takeLast(24)} " +
+                    "size=${size?.let { "${it.width}x${it.height}" } ?: "unknown"} " +
+                    "video=${size?.isVideo} still=${size?.isStill} " +
+                    "keepingTime=${!previewDegraded} rate=$frameRate " +
+                    "measured=${session.measuredFps} ceiling=${sink.capabilities.fpsCeiling} " +
+                    "wants=$wants height=$height " +
+                    "armed=$copyArmed shown=$copyShown " +
+                    "built=${copies.ready(source, height) != null} " +
+                    "building=${copies.building(source, height)} " +
+                    "failed=${copies.failed(source, height)} ${copies.failureLog(source, height)}",
+            )
+        }
         if (!copyArmed && !copyShown) {
-            if (!previewDegraded) return
-            val size = copySizes[source] ?: return
-            if (!PreviewCopyPolicy.wantsCopy(frameRate, size.width, size.height, size.isVideo, size.isStill)) {
-                // One line a second, so a copy that never arms says why: the rate it was
-                // given, the source's size, and what the policy made of them. Nothing
-                // about what the copy does depends on this.
-                if (now - copyLogNanos >= COPY_LOG_NANOS) {
-                    copyLogNanos = now
-                    android.util.Log.i(
-                        "CI-COPY",
-                        "no copy: rate=$frameRate size=${size.width}x${size.height} " +
-                            "video=${size.isVideo} still=${size.isStill} " +
-                            "copyHeight=${PreviewCopyPolicy.heightFor(frameRate, size.height)}",
-                    )
-                }
-                return
-            }
-            val height = PreviewCopyPolicy.heightFor(frameRate, size.height)
+            if (!wants || size == null) return
             if (PreviewCopyPolicy.key(source, height) in copyRefused) return
             val copy = copies.ready(source, height)
             if (copy == null) {
-                copies.request(source, height)
+                // A copy that could not be made is not asked for again in this edit.
+                if (!copies.failed(source, height)) copies.request(source, height)
                 return
             }
             armCopy(copy, source, height, now)

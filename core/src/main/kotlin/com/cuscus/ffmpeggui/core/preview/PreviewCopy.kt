@@ -24,22 +24,27 @@ object PreviewCopyPolicy {
     private const val HEAVY_PIXELS = 1280L * 720L
 
     /**
-     * Whether a copy is worth making: only for footage too heavy for this machine to
-     * play, and only when the source is bigger than the copy would be. [rung] is the
-     * rate the preview is holding (see [Cadence]); at [Cadence.STEPS]' top two rungs
-     * the machine is coping and nothing is copied.
+     * Whether a copy is worth making: only while the preview is not keeping time with
+     * the footage, and only when the source is bigger than the copy would be.
+     *
+     * [keepingTime] is measured on the machine (the same reading the badge is decided
+     * on), not aimed at: a rate the preview is holding says what it is trying to show,
+     * which on a machine that cannot decode the footage is still the rate it wanted.
+     * The size of the copy is [heightFor]'s business, from whatever rate is known.
      */
-    fun wantsCopy(rung: Float, width: Int, height: Int, isVideo: Boolean, isStill: Boolean): Boolean {
+    fun wantsCopy(keepingTime: Boolean, width: Int, height: Int, isVideo: Boolean, isStill: Boolean): Boolean {
+        if (keepingTime) return false
         if (!isVideo || isStill || width <= 0 || height <= 0) return false
-        if (rung <= 0f || rung >= COPING_RUNG) return false
         if (width.toLong() * height <= HEAVY_PIXELS) return false
-        return height > heightFor(rung, height)
+        return height > heightFor(0f, height)
     }
 
     /**
-     * How tall the copy is at [rung]: the lower the preview has had to go, the smaller
-     * the copy. Never taller than the source (a copy is never an enlargement) and
-     * always even, because the encoders want it that way.
+     * How tall the copy is at [rung], the rate the preview is holding: the lower it has
+     * had to go, the smaller the copy, and 0 (nothing known yet) gives the smallest one,
+     * because a machine that cannot keep time needs every bit of help it can get. Never
+     * taller than the source (a copy is never an enlargement) and always even, because
+     * the encoders want it that way.
      */
     fun heightFor(rung: Float, sourceHeight: Int): Int {
         val wanted = when {
@@ -50,9 +55,6 @@ object PreviewCopyPolicy {
         val capped = minOf(wanted, sourceHeight).coerceAtLeast(MIN_HEIGHT.coerceAtMost(sourceHeight))
         return if (capped % 2 == 0) capped else capped - 1
     }
-
-    /** Above this rung the machine is coping: no copy. */
-    private const val COPING_RUNG = 48f
 
     /**
      * ffmpeg's arguments for the copy of [input] at [height], written to [output] with

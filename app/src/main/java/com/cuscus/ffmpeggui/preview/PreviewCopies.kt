@@ -37,6 +37,8 @@ class PreviewCopies(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val finished = ConcurrentHashMap<String, File>()
     private val building = ConcurrentHashMap.newKeySet<String>()
+    /** The copies that could not be made, with what FFmpeg said, so it is not tried again. */
+    private val failures = ConcurrentHashMap<String, String>()
 
     init {
         // A copy is a shortcut for this session only: nothing from a previous run can be stale.
@@ -46,18 +48,38 @@ class PreviewCopies(
     /** The copy of [sourceUri] at [height] that can be played now, or null. */
     fun ready(sourceUri: String, height: Int): File? = finished[keyOf(sourceUri, height)]?.takeIf { it.isFile && it.length() > 0L }
 
+    /** True while the copy of [sourceUri] at [height] is being made. */
+    fun building(sourceUri: String, height: Int): Boolean = building.contains(keyOf(sourceUri, height))
+
+    /** True when the copy of [sourceUri] at [height] could not be made: it is not tried again. */
+    fun failed(sourceUri: String, height: Int): Boolean = failures.containsKey(keyOf(sourceUri, height))
+
+    /** What FFmpeg said when the copy of [sourceUri] at [height] could not be made. */
+    fun failureLog(sourceUri: String, height: Int): String = failures[keyOf(sourceUri, height)] ?: ""
+
     /**
      * Starts making the copy of [sourceUri] at [height], once. A copy that cannot be
-     * made costs nothing at all: the preview keeps playing the original.
+     * made costs nothing at all: the preview keeps playing the original, and it is not
+     * asked for again.
      */
     fun request(sourceUri: String, height: Int) {
         val key = keyOf(sourceUri, height)
-        if (finished.containsKey(key) || !building.add(key)) return
+        if (finished.containsKey(key) || failures.containsKey(key) || !building.add(key)) return
         scope.launch {
+            val said = StringBuilder()
             try {
-                make(sourceUri, height, key)?.let { finished[key] = it }
+                val copy = make(sourceUri, height, key) { line ->
+                    // Only the end of what FFmpeg said: the last line is the one that says why.
+                    if (said.length < 4_000) said.append(line).append('\n')
+                }
+                if (copy != null) {
+                    finished[key] = copy
+                } else {
+                    failures[key] = said.toString().trim().takeLast(300)
+                }
             } catch (failure: Throwable) {
-                // The original keeps playing; nothing is said, because nothing is wrong.
+                // The original keeps playing; what went wrong is kept for the diagnostic.
+                failures[key] = failure.toString().takeLast(300)
             } finally {
                 building.remove(key)
             }
@@ -77,7 +99,7 @@ class PreviewCopies(
         finished.remove(keyOf(sourceUri, height))?.delete()
     }
 
-    private suspend fun make(sourceUri: String, height: Int, key: String): File? {
+    private suspend fun make(sourceUri: String, height: Int, key: String, onLog: (String) -> Unit): File? {
         root.mkdirs()
         // FFmpeg reads plain files: the source is staged the same way the export stages it.
         stager.open().use { session ->
@@ -87,11 +109,14 @@ class PreviewCopies(
             val progress = File(root, "$key.progress.txt")
             try {
                 val command = PreviewCopyPolicy.command(input, temporary.path, height, progress.path)
-                val result = executor.execute(FfmpegCommand(command)) { }
+                val result = executor.execute(FfmpegCommand(command), onLog)
                 if (result != ExecutionResult.Success) return null
                 if (!temporary.isFile || temporary.length() <= 0L) return null
                 if (target.exists()) target.delete()
                 return if (temporary.renameTo(target)) target else null
+            } catch (failure: Throwable) {
+                onLog(failure.toString())
+                null
             } finally {
                 progress.delete()
                 if (temporary.exists()) temporary.delete()

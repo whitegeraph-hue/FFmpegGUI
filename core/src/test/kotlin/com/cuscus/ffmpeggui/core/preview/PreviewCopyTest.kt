@@ -8,27 +8,34 @@ import org.junit.Test
 class PreviewCopyTest {
 
     @Test
-    fun `a machine that is coping is given no copy`() {
-        assertFalse(PreviewCopyPolicy.wantsCopy(rung = 60f, width = 3840, height = 2160, isVideo = true, isStill = false))
-        assertFalse(PreviewCopyPolicy.wantsCopy(rung = 48f, width = 3840, height = 2160, isVideo = true, isStill = false))
+    fun `a preview that is keeping time is given no copy`() {
+        assertFalse(PreviewCopyPolicy.wantsCopy(keepingTime = true, width = 3840, height = 2160, isVideo = true, isStill = false))
     }
 
     @Test
-    fun `a machine that has stepped down is given a copy of heavy footage`() {
-        assertTrue(PreviewCopyPolicy.wantsCopy(rung = 30f, width = 3840, height = 2160, isVideo = true, isStill = false))
-        assertTrue(PreviewCopyPolicy.wantsCopy(rung = 15f, width = 1920, height = 1080, isVideo = true, isStill = false))
+    fun `a preview that is not keeping time is given a copy of heavy footage`() {
+        assertTrue(PreviewCopyPolicy.wantsCopy(keepingTime = false, width = 3840, height = 2160, isVideo = true, isStill = false))
+        assertTrue(PreviewCopyPolicy.wantsCopy(keepingTime = false, width = 1920, height = 1080, isVideo = true, isStill = false))
     }
 
     @Test
     fun `footage that is already small is never copied`() {
-        assertFalse(PreviewCopyPolicy.wantsCopy(rung = 15f, width = 1280, height = 720, isVideo = true, isStill = false))
-        assertFalse(PreviewCopyPolicy.wantsCopy(rung = 15f, width = 854, height = 480, isVideo = true, isStill = false))
+        assertFalse(PreviewCopyPolicy.wantsCopy(keepingTime = false, width = 1280, height = 720, isVideo = true, isStill = false))
+        assertFalse(PreviewCopyPolicy.wantsCopy(keepingTime = false, width = 854, height = 480, isVideo = true, isStill = false))
     }
 
     @Test
     fun `a still picture is never copied`() {
-        assertFalse(PreviewCopyPolicy.wantsCopy(rung = 15f, width = 4000, height = 3000, isVideo = true, isStill = true))
-        assertFalse(PreviewCopyPolicy.wantsCopy(rung = 15f, width = 4000, height = 3000, isVideo = false, isStill = false))
+        assertFalse(PreviewCopyPolicy.wantsCopy(keepingTime = false, width = 4000, height = 3000, isVideo = true, isStill = true))
+        assertFalse(PreviewCopyPolicy.wantsCopy(keepingTime = false, width = 4000, height = 3000, isVideo = false, isStill = false))
+    }
+
+    @Test
+    fun `a machine that cannot keep time is given the smallest copy it can play`() {
+        // Nothing known about the rate: the smallest copy, since the picture is already failing.
+        assertEquals(360, PreviewCopyPolicy.heightFor(rung = 0f, sourceHeight = 2160))
+        // The source is smaller than the floor: the copy is the source's own height.
+        assertEquals(300, PreviewCopyPolicy.heightFor(rung = 0f, sourceHeight = 300))
     }
 
     @Test
