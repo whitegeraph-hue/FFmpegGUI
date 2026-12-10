@@ -151,6 +151,15 @@ class PreviewSession(
     // Whether the picture is keeping time: the clock's own progress against the wall.
     private var clockWallNanos = 0L
     private var clockStartMs = 0.0
+    /** When the clock and the engine were last compared for the report (see onTickReport). */
+    private var reportNanos = 0L
+
+    /**
+     * Told about once a second how the clock and the engine compare while the preview
+     * plays, and whether the engine had to be moved: the line a run reads to know the
+     * picture is not being rewound. Nothing the preview does depends on it.
+     */
+    var onTickReport: ((clockMs: Long, engineMs: Long, gapMs: Long, sought: Boolean) -> Unit)? = null
 
     /** Length of the playing sequence, before speed. */
     val mediaDurationMs: Long get() = timeline.mediaDurationMs
@@ -240,7 +249,11 @@ class PreviewSession(
         readFrameStats(nowNanos)
         // A loading engine holds the clock, so that it does not run ahead of the picture.
         val loading = !stepping && state == EngineState.Buffering
-        if (!loading) outputClockMs += elapsedMs.coerceAtMost(MAX_TICK_MS)
+        // The clock is moved by the time that really went by. A slow machine hands
+        // frames over late, and that time still passed: taking it away here would make
+        // the clock fall behind the engine, and the engine would then be moved back to
+        // it, which is a picture that rewinds itself twice a second (see below).
+        if (!loading) outputClockMs += elapsedMs.coerceAtMost(AWAY_GAP_MS)
         // The end: the preview starts over, as a player on repeat would.
         val wrapped = outputClockMs >= timeline.outputDurationMs
         if (wrapped) outputClockMs = 0.0
@@ -278,16 +291,29 @@ class PreviewSession(
         // An engine that falls behind a little is waited for: seeking it would make it
         // start decoding again and fall further behind.
         val behind = drift < 0 && -drift <= MAX_LAG_MS && state == EngineState.Ready
-        if (abs(drift) <= DRIFT_MS || behind) {
+        // Ahead, the engine is the honest one and the clock takes its position: the
+        // engine keeps its own time whatever the screen is doing, so a clock that is
+        // behind it fell behind, and moving the engine back to it would cost a seek
+        // (flush, decoder, keyframe) and throw away the picture it had already made.
+        // That seek costs the same for a small picture as a large one, so a preview
+        // that did it looked slow no matter what was playing.
+        val adopt = drift > 0 || abs(drift) <= DRIFT_MS || behind
+        var sought = false
+        if (adopt) {
             outputClockMs = engineOutputMs
             segment = index
-            return snapshotAt(engineMediaMs)
-        }
-        if (nowNanos - lastSeekNanos >= RESEEK_NANOS) {
+        } else if (nowNanos - lastSeekNanos >= RESEEK_NANOS) {
+            // Only an engine that has fallen far behind is moved, which is what a seek
+            // the user asked for leaves behind it (see seekToMedia, setRate).
             lastSeekNanos = nowNanos
             seekPlayer(target)
+            sought = true
         }
-        return snapshotAt(targetMs)
+        if (nowNanos - reportNanos >= REPORT_NANOS) {
+            reportNanos = nowNanos
+            onTickReport?.invoke(outputClockMs.toLong(), engineOutputMs.toLong(), drift.toLong(), sought)
+        }
+        return if (adopt) snapshotAt(engineMediaMs) else snapshotAt(targetMs)
     }
 
     /** Puts the engine on [point], without loading anything: the sequence is already there. */
@@ -532,7 +558,14 @@ class PreviewSession(
     }
 }
 
-private const val MAX_TICK_MS = 250.0
+/**
+ * A gap longer than this between ticks is the app having been away, not a slow frame,
+ * and nothing is played back for it. Shorter gaps are real time the picture had.
+ */
+private const val AWAY_GAP_MS = 1_500.0
+
+/** How often the clock and the engine are reported (see onTickReport). */
+private const val REPORT_NANOS = 1_000_000_000L
 private const val MIN_ENGINE_RATE = 0.1f
 private const val MAX_ENGINE_RATE = 6f
 private const val DRIFT_MS = 300.0

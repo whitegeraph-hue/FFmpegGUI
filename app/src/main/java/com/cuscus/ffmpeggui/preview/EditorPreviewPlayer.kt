@@ -232,6 +232,15 @@ class EditorPreviewPlayer(context: Context) {
     /** The shared preview session: it owns the sequence and how each clip plays. */
     private val session = PreviewSession(sink, emptyList())
 
+    init {
+        // One line a second while the preview plays: the clock, where the player really
+        // is, the gap between them, and whether the engine had to be moved. A preview
+        // that rewinds itself shows up here as a gap and a sought line, once a second.
+        session.onTickReport = { clockMs, engineMs, gapMs, sought ->
+            Log.i("CI-RATE", "clock=${clockMs}ms player=${engineMs}ms gap=${gapMs}ms sought=$sought")
+        }
+    }
+
     /** The smaller copies the preview plays instead of the original (see PreviewCopies). */
     private val copies = PreviewCopies(context)
 
@@ -676,7 +685,12 @@ class EditorPreviewPlayer(context: Context) {
         val now = System.nanoTime()
         // In fractions of a millisecond: at 60 or 120 ticks a second whole milliseconds
         // would lose a few percent of the time.
-        val elapsedMs = if (lastTickNanos == 0L) 0.0 else ((now - lastTickNanos) / 1_000_000.0).coerceAtMost(MAX_TICK_MS.toDouble())
+        val gapMs = if (lastTickNanos == 0L) 0.0 else (now - lastTickNanos) / 1_000_000.0
+        // Only a gap long enough to be the app having been away is dropped. Anything
+        // shorter is time that really went by while this machine was busy handing the
+        // frame over, and the clock must be told about it: capped, the clock falls
+        // behind the player and the preview is moved back to it twice a second.
+        val elapsedMs = if (gapMs > AWAY_GAP_MS) 0.0 else gapMs
         lastTickNanos = now
         settleScrub(now)
         if (diagnosing) DebugBench.aheadMs.longValue = videoPlayer.totalBufferedDuration
@@ -1209,8 +1223,8 @@ class EditorPreviewPlayer(context: Context) {
         /** Shortest clip the player is asked to show when the trim handles cross. */
         const val MIN_CLIP_MS = 500L
 
-        /** A pause longer than this (app in background) is not played back as a jump. */
-        const val MAX_TICK_MS = 250L
+        /** A gap longer than this is the app having been away, not a slow frame: nothing is played back for it. */
+        const val AWAY_GAP_MS = 1_500.0
 
         /** How long the timeline must rest before scrubbing ends and its frame is shown exactly. */
         const val SCRUB_SETTLE_NANOS = 180_000_000L
