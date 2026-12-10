@@ -53,6 +53,9 @@ object Ui {
     private fun label(n: android.view.accessibility.AccessibilityNodeInfo): String =
         listOfNotNull(n.text?.toString(), n.contentDescription?.toString()).joinToString(" | ")
 
+    /** Every label in the tree, for a test that reads a value instead of clicking it. */
+    fun texts(): List<String> = all().map { label(it) }.filter { it.isNotBlank() }
+
     /** What the accessibility tree holds, for the CI log when a lookup fails. */
     fun dump() {
         val nodes = all()
