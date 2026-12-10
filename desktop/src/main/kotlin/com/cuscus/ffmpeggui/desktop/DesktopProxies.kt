@@ -136,8 +136,8 @@ class DesktopProxies(
      */
     suspend fun build(source: File, info: MediaInfo, height: Int, onProgress: (Float) -> Unit = {}): File {
         require(source.isFile && source.canRead()) { "Cannot read this file." }
-        require(ProxySpace.enough(root.usableSpace, source.length())) { "Not enough free disk space for a preview copy. Editing continues on the original file." }
         Files.createDirectories(root.toPath())
+        require(ProxySpace.enough(freeSpace(), source.length())) { "Not enough free disk space for a preview copy. Editing continues on the original file." }
         val target = file(source, height)
         val temporary = File.createTempFile("proxy-", ".mp4", root)
         val progress = File.createTempFile("proxy-progress-", ".txt", root)
@@ -151,6 +151,13 @@ class DesktopProxies(
             temporary.delete()
             progress.delete()
         }
+    }
+
+    /** Free space where the copies go: the nearest folder that already exists, so a fresh cache folder still counts. */
+    private fun freeSpace(): Long {
+        var folder: File? = root.absoluteFile
+        while (folder != null && !folder.exists()) folder = folder.parentFile
+        return folder?.usableSpace ?: 0L
     }
 
     /** Deletes copies not in [keep] that are older than a week; returns how many went. */

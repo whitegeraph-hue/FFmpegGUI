@@ -170,4 +170,15 @@ class DesktopProxiesTest {
             assertTrue(controller.previewCopyStatus.startsWith("Full quality"))
         } finally { controller.close(); scope.cancel(); root.deleteRecursively() }
     }
+
+    @Test fun buildCreatesTheCacheFolderItNeeds() = runBlocking {
+        val root = Files.createTempDirectory("proxies-test").toFile()
+        val source = File(root, "clip.mp4").apply { writeBytes(ByteArray(1000)) }
+        try {
+            // The cache folder does not exist yet: its free space must not read as zero.
+            val proxies = DesktopProxies(File(root, "cache/not/yet/there"), FakeRunner())
+            val copy = proxies.build(source, info(3840, 2160), 540)
+            assertTrue(copy.isFile)
+        } finally { root.deleteRecursively() }
+    }
 }
