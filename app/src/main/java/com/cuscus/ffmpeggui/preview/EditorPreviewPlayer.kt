@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.util.Log
+import java.io.File
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -20,6 +21,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.image.ImageOutput
 import com.cuscus.ffmpeggui.core.audio.AudioStage
 import com.cuscus.ffmpeggui.core.preview.Cadence
+import com.cuscus.ffmpeggui.core.preview.PreviewCopyPolicy
 import com.cuscus.ffmpeggui.core.preview.PreviewSession
 import com.cuscus.ffmpeggui.core.preview.PreviewTimeline
 import com.cuscus.ffmpeggui.core.preview.SessionClip
@@ -83,6 +85,12 @@ data class ClipLevels(
 }
 
 /** Where the preview is, on the clocks the editor UI cares about. */
+/**
+ * What the preview needs to know about a source to tell whether a smaller copy of it is
+ * worth making (see PreviewCopyPolicy): its size, and whether it is footage at all.
+ */
+data class CopySourceSize(val width: Int, val height: Int, val isVideo: Boolean, val isStill: Boolean)
+
 data class PreviewSnapshot(
     /** Position in the file the export would produce. */
     val outputMs: Long = 0L,
@@ -163,6 +171,7 @@ class EditorPreviewPlayer(context: Context) {
     private val videoTap = liveAudio.spectrum.tap()
     private val incomingTap = liveAudio.spectrum.tap()
     private val reverseTap = liveAudio.spectrum.tap()
+    private val copyTap = liveAudio.spectrum.tap()
 
     val videoPlayer: ExoPlayer = processingPlayer(
         context,
@@ -192,17 +201,56 @@ class EditorPreviewPlayer(context: Context) {
         repeatMode = Player.REPEAT_MODE_OFF
     }
 
+    /**
+     * Plays the smaller copy of the file on screen (see [PreviewCopies]), when this
+     * phone cannot keep time with the original. Bind it to a surface over the
+     * original's, shown only while [copyShown]; its own sound is silent, because the
+     * original goes on playing the sound underneath it.
+     */
+    val copyPlayer: ExoPlayer = processingPlayer(context, AudioEffectsProcessor({ liveAudio.stages }, liveAudio.meter, copyTap), tap = copyTap).apply {
+        repeatMode = Player.REPEAT_MODE_OFF
+        volume = 0f
+    }
+
     init {
         // The audio editor's spectrum hears every player of the preview.
         liveAudio.spectrum.attach(videoPlayer, videoTap)
         liveAudio.spectrum.attach(incomingPlayer, incomingTap)
         liveAudio.spectrum.attach(reversePlayer, reverseTap)
+        liveAudio.spectrum.attach(copyPlayer, copyTap)
     }
     /** The engine behind the shared sink contract (see Media3Sink). */
     private val sink = Media3Sink(videoPlayer, incomingPlayer, reversePlayer)
 
     /** The shared preview session: it owns the sequence and how each clip plays. */
     private val session = PreviewSession(sink, emptyList())
+
+    /** The smaller copies the preview plays instead of the original (see PreviewCopies). */
+    private val copies = PreviewCopies(context)
+
+    /** How big each source is, so the preview can tell whether a copy is worth making. */
+    private var copySizes: Map<String, CopySourceSize> = emptyMap()
+
+    /** The file the copy was made from, and how tall it is, while one is armed or showing. */
+    private var copySource: String? = null
+    private var copyHeight = 0
+    private var copyArmed = false
+    private var copySinceNanos = 0L
+
+    /** Copies given up on in this edit: a copy that never caught up is not tried again. */
+    private val copyRefused = mutableSetOf<String>()
+
+    /**
+     * True while the picture on screen is a smaller copy rather than the original
+     * (see [PreviewCopies]): the preview is keeping time, at less sharpness.
+     */
+    var copyShown = false
+        private set
+
+    /** Tells the preview how big each source is (see [PreviewCopyPolicy]). */
+    fun setCopySources(sizes: Map<String, CopySourceSize>) {
+        copySizes = sizes
+    }
 
     private val reverseBooster = GainBooster()
     private var reverseLoaded: Uri? = null
@@ -435,6 +483,9 @@ class EditorPreviewPlayer(context: Context) {
         rebuildTimeline()
 
         releaseIncoming()
+        // A different edit is a different picture: no copy of the old one carries over.
+        stopCopy()
+        copyRefused.clear()
         if (newClips.isEmpty()) {
             videoPlayer.clearMediaItems()
             return
@@ -637,6 +688,8 @@ class EditorPreviewPlayer(context: Context) {
         // Sound played backwards cannot be produced on the fly, so it is muted meanwhile.
         val backwards = timeline.playsBackwards(point.segment)
         val fileMs = (clips.getOrNull(point.segment)?.startMs ?: 0L) + point.offsetMs
+        // A phone that cannot keep time is given a smaller copy of what it is showing.
+        stepCopy(point.segment, fileMs, transition != null, now)
         val clipGain = sourceGain * clipLevels.gainAt(fileMs) * fade * clipFade * outgoingShare
         sourceBooster.apply(videoPlayer, if (backwards) 0f else clipGain)
         // Backwards, its sound reversed by FFmpeg instead, when it has been made.
@@ -696,9 +749,12 @@ class EditorPreviewPlayer(context: Context) {
         liveAudio.spectrum.detach(videoPlayer)
         liveAudio.spectrum.detach(incomingPlayer)
         liveAudio.spectrum.detach(reversePlayer)
+        liveAudio.spectrum.detach(copyPlayer)
         videoPlayer.release()
         incomingPlayer.release()
         reversePlayer.release()
+        copyPlayer.release()
+        copies.release()
     }
 
     /**
@@ -856,6 +912,91 @@ class EditorPreviewPlayer(context: Context) {
             }
         }
         return best
+    }
+
+    /**
+     * Shows a smaller copy of the file on screen once this phone has shown it cannot
+     * keep time with the original (see [PreviewCopyPolicy]), and keeps it on the frame
+     * the original is on.
+     *
+     * The picture is handed over, and taken back, only when the copy is on that frame:
+     * never a black or stale frame in between, and the sound never changes hands, so
+     * nothing is heard at the change. A clip whose file changes, or a transition, gives
+     * the picture back to the original first: a copy is one file, and a transition is
+     * two.
+     */
+    private fun stepCopy(segment: Int, fileMs: Long, transitionRunning: Boolean, now: Long) {
+        val clip = clips.getOrNull(segment) ?: return stopCopy()
+        val source = clip.uri.toString()
+        if (!copyArmed && !copyShown) {
+            if (!previewDegraded) return
+            val size = copySizes[source] ?: return
+            if (!PreviewCopyPolicy.wantsCopy(frameRate, size.width, size.height, size.isVideo, size.isStill)) return
+            val height = PreviewCopyPolicy.heightFor(frameRate, size.height)
+            if (PreviewCopyPolicy.key(source, height) in copyRefused) return
+            val copy = copies.ready(source, height)
+            if (copy == null) {
+                copies.request(source, height)
+                return
+            }
+            armCopy(copy, source, height, now)
+            return
+        }
+        if (copySource != source || transitionRunning) return stopCopy()
+        copyPlayer.playbackParameters = videoPlayer.playbackParameters
+        copyPlayer.playWhenReady = playing
+        val ready = copyPlayer.playbackState == Player.STATE_READY
+        val off = copyPlayer.currentPosition - fileMs
+        if (abs(off) > COPY_DRIFT_MS && ready && now - copySinceNanos >= COPY_RESEEK_NANOS) {
+            copySinceNanos = now
+            copyPlayer.seekTo(fileMs)
+            return
+        }
+        if (!copyShown) {
+            if (ready && abs(off) <= COPY_SETTLE_MS) {
+                copyShown = true
+                // The original's sound plays on; its picture is not decoded any more.
+                videoPlayer.trackSelectionParameters = videoPlayer.trackSelectionParameters
+                    .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+            } else if (now - copySinceNanos >= COPY_GIVE_UP_NANOS) {
+                // It never caught up: the original's slow picture beats a stale copy.
+                copyRefused += PreviewCopyPolicy.key(source, copyHeight)
+                stopCopy()
+            }
+        }
+    }
+
+    /** Starts the copy at the frame the original is on, paused or playing as it is. */
+    private fun armCopy(copy: File, source: String, height: Int, now: Long) {
+        val mediaMs = currentMediaMs()
+        val point = timeline.locate(mediaMs)
+        val clip = clips.getOrNull(point.segment) ?: return
+        copyPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(copy)))
+        copyPlayer.prepare()
+        copyPlayer.seekTo(clip.startMs + point.offsetMs)
+        copyPlayer.playbackParameters = videoPlayer.playbackParameters
+        copyPlayer.playWhenReady = playing
+        copySource = source
+        copyHeight = height
+        copyArmed = true
+        copySinceNanos = now
+    }
+
+    /** Goes back to the original's picture, at the frame its sound is on. */
+    fun stopCopy() {
+        if (!copyArmed && !copyShown) return
+        val wasShown = copyShown
+        copyArmed = false
+        copyShown = false
+        copySource = null
+        copyHeight = 0
+        copyPlayer.playWhenReady = false
+        copyPlayer.stop()
+        copyPlayer.clearMediaItems()
+        if (wasShown) {
+            videoPlayer.trackSelectionParameters = videoPlayer.trackSelectionParameters
+                .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
+        }
     }
 
     private fun releaseIncoming() {
@@ -1053,6 +1194,18 @@ class EditorPreviewPlayer(context: Context) {
 
         /** Minimum time between two corrective seeks while playing forwards. */
         const val RESEEK_NANOS = 500_000_000L
+
+        /** How far the copy may be from the original's frame before it is moved there. */
+        const val COPY_DRIFT_MS = 120L
+
+        /** The copy is shown only once it is this close to the original's frame. */
+        const val COPY_SETTLE_MS = 60L
+
+        /** Minimum time between two corrective seeks of the copy. */
+        const val COPY_RESEEK_NANOS = 300_000_000L
+
+        /** A copy that has not caught up by now is given up on (see stepCopy). */
+        const val COPY_GIVE_UP_NANOS = 3_000_000_000L
 
         /** How far behind the clock the player may fall and be waited for, rather than sought, ms. */
         const val MAX_LAG_MS = 2_000.0

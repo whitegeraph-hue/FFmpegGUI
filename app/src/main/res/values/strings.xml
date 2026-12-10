@@ -181,6 +181,7 @@
     <string name="tool_remux">Remux</string>
     <string name="tool_extract">Extract frames</string>
     <string name="preview_skipping_frames">Skipping frames to stay in time</string>
+    <string name="preview_smaller_copy">Showing a smaller copy so it keeps up</string>
     <string name="preview_rate_auto">Auto</string>
     <string name="badge_clips">%1$d clips</string>
     <string name="badge_stream_copy">Stream copy</string>

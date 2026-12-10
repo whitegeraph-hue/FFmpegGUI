@@ -157,6 +157,7 @@ import com.cuscus.ffmpeggui.playback.NowPlaying
 import com.cuscus.ffmpeggui.playback.PreviewMediaSession
 import com.cuscus.ffmpeggui.effects.transitionEffects
 import com.cuscus.ffmpeggui.preview.EditorPreviewPlayer
+import com.cuscus.ffmpeggui.preview.CopySourceSize
 import com.cuscus.ffmpeggui.preview.PictureCache
 import com.cuscus.ffmpeggui.preview.PreviewSnapshot
 import com.cuscus.ffmpeggui.preview.followingClips
@@ -244,6 +245,8 @@ class PreviewPlayback {
     val frameRate = mutableFloatStateOf(0f)
     /** True while the preview is skipping frames to stay in time with the sound. */
     val skippingFrames = mutableStateOf(false)
+    /** True while the picture comes from a smaller copy of the file, so that it keeps up. */
+    val smallerCopy = mutableStateOf(false)
     /** Automatic, or the number he picked (see [Cadence]). */
     val cadence = mutableStateOf<Cadence>(Cadence.Automatic)
 }
@@ -470,6 +473,18 @@ fun PreviewContainer(
         player.setAudioEffects(finalSound.stages(), pitchFactor(finalSound.pitchSemitones.coerceIn(-12f, 12f)).toFloat())
     }
     LaunchedEffect(format.isAudioOnly) { player.setPictureEnabled(!format.isAudioOnly) }
+    // How big each source is, so the preview can tell when a smaller copy of one is
+    // worth making (see PreviewCopyPolicy): nothing is copied until it says so.
+    LaunchedEffect(sources) {
+        player.setCopySources(sources.associate { source ->
+            source.uri.toString() to CopySourceSize(
+                width = source.info?.width ?: 0,
+                height = source.info?.height ?: 0,
+                isVideo = source.info?.isVideo == true,
+                isStill = source.isStill,
+            )
+        })
+    }
     // Only a preview that can be heard takes the audio focus from other apps.
     val audible = gif == null && (sourceGain > 0f || soundGain > 0f)
     LaunchedEffect(audible) { player.setAudible(audible) }
@@ -488,6 +503,7 @@ fun PreviewContainer(
             playback.playheadMs.longValue = current.playheadMs
             playback.frameRate.floatValue = player.frameRate
             playback.skippingFrames.value = player.previewDegraded
+            playback.smallerCopy.value = player.copyShown
         }
     }
     // The media notification, through which the preview keeps playing in the background.
@@ -872,6 +888,8 @@ fun PreviewContainer(
                                             },
                                             reversedPlayer = player.reversePlayer,
                                             reversedShown = { snapshot.value.reversedPicture },
+                                            copyPlayer = player.copyPlayer,
+                                            copyShown = { playback.smallerCopy.value },
                                             pictures = pictures,
                                             wholeColor = wholeColor,
                                             highDefinition = highDefinition,
@@ -1084,6 +1102,10 @@ private fun ClipPicture(
     reversedPlayer: ExoPlayer? = null,
     /** Whether [reversedPlayer]'s picture is shown in the footage's place now. */
     reversedShown: () -> Boolean = { false },
+    /** Plays a smaller copy of the clip's file, when the preview cannot keep time (see PreviewCopies). */
+    copyPlayer: ExoPlayer? = null,
+    /** Whether [copyPlayer]'s picture is shown over the clip's own now. */
+    copyShown: () -> Boolean = { false },
 ) {
     val effects = shown.effects
     val currentFileMs by rememberUpdatedState(fileMs)
@@ -1149,6 +1171,19 @@ private fun ClipPicture(
                             keys = cpuKeys,
                             presentFps = presentFps,
                         )
+                        // A smaller copy of the same file, over the original's picture, when this
+                        // phone cannot keep time with the original: the sound stays the original's.
+                        if (copyPlayer != null) {
+                            val copyOn by remember { derivedStateOf { copyShown() } }
+                            MediaPreview(
+                                exoPlayer = copyPlayer,
+                                colorMatrix = pictureColor,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { alpha = if (copyOn) 1f else 0f },
+                                keys = if (copyOn) cpuKeys else emptyList(),
+                            )
+                        }
                         // A clip going backwards: its part reversed by FFmpeg, playing forwards over
                         // the clip's own picture, with the same look (see ReversedSound).
                         if (reversedPlayer != null) {
@@ -2946,8 +2981,9 @@ private fun PreviewRate(
     // caught up: a badge that flashes for a second is a badge nobody reads.
     var showing by remember { mutableStateOf(false) }
     val skipping = playback.skippingFrames.value
-    LaunchedEffect(skipping) {
-        if (skipping) {
+    val smallerCopy = playback.smallerCopy.value
+    LaunchedEffect(skipping, smallerCopy) {
+        if (skipping || smallerCopy) {
             showing = true
         } else if (showing) {
             delay(BADGE_HOLD_MS)
@@ -2977,7 +3013,9 @@ private fun PreviewRate(
                         tint = Color.White,
                     )
                     Text(
-                        text = stringResource(R.string.preview_skipping_frames),
+                        text = stringResource(
+                            if (smallerCopy) R.string.preview_smaller_copy else R.string.preview_skipping_frames,
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                     )
