@@ -42,7 +42,13 @@ jobs:
         run: bash scripts/fetch-ffmpeg-kit-next.sh
 
       - name: Core tests and app build
-        run: ./gradlew :core:test :app:assembleDebug :app:assembleRelease --stacktrace
+        run: ./gradlew :core:test :app:assembleDebug --stacktrace
+
+      # A step of its own: compiling the two variants at once runs the Kotlin
+      # compiler out of memory on the runner, and the release build is only
+      # needed as a file to sign.
+      - name: Release build
+        run: ./gradlew :app:assembleRelease --stacktrace -Dorg.gradle.jvmargs=-Xmx4g
 
       # Kept a few days so a built APK can be fetched after a green run.
       - uses: actions/upload-artifact@v4
