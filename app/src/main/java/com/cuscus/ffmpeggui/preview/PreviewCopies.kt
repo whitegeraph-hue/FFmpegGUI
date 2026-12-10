@@ -102,7 +102,7 @@ class PreviewCopies(
     private suspend fun make(sourceUri: String, height: Int, key: String, onLog: (String) -> Unit): File? {
         root.mkdirs()
         // FFmpeg reads plain files: the source is staged the same way the export stages it.
-        stager.open().use { session ->
+        return stager.open().use { session ->
             val input = session.stage(sourceUri, "preview-source") ?: return null
             val target = File(root, "$key.mp4")
             val temporary = File(root, "$key.part.mp4")
