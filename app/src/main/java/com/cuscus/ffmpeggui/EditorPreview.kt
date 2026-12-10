@@ -867,6 +867,9 @@ fun PreviewContainer(
                                                 pixelsAcross = pixelsAcross(onScreenSource, clipEffects, clipCrop),
                                             ),
                                             player = player.videoPlayer,
+                                            presentFps = {
+                                                (playback.cadence.value as? Cadence.Manual)?.fps?.toInt() ?: 0
+                                            },
                                             reversedPlayer = player.reversePlayer,
                                             reversedShown = { snapshot.value.reversedPicture },
                                             pictures = pictures,
@@ -1061,6 +1064,8 @@ private fun pixelsAcross(source: EditorSource?, effects: Effects, crop: CropRect
 private fun ClipPicture(
     shown: ShownClip,
     player: ExoPlayer,
+    /** How many times a second the picture is shown, when he picked a number (see [MediaPreview]). */
+    presentFps: () -> Int = { 0 },
     pictures: PictureCache,
     wholeColor: FloatArray?,
     highDefinition: Boolean,
@@ -1142,6 +1147,7 @@ private fun ClipPicture(
                             colorMatrix = pictureColor,
                             modifier = Modifier.fillMaxSize(),
                             keys = cpuKeys,
+                            presentFps = presentFps,
                         )
                         // A clip going backwards: its part reversed by FFmpeg, playing forwards over
                         // the clip's own picture, with the same look (see ReversedSound).
@@ -1473,6 +1479,12 @@ fun MediaPreview(
     modifier: Modifier = Modifier,
     /** Colour keys done on the CPU, in order (see [gpuKeying]); each lays the picture over its background. */
     keys: List<ColorKey> = emptyList(),
+    /**
+     * How many times a second the picture is shown, when he picked a number for it; 0
+     * plays it as the file does. The video keeps playing underneath, so the sound keeps
+     * its own time and the picture is the one grabbed that many times a second.
+     */
+    presentFps: () -> Int = { 0 },
 ) {
     val surface = remember { arrayOfNulls<TextureView>(1) }
     Box(modifier = modifier) {
@@ -1487,6 +1499,18 @@ fun MediaPreview(
             modifier = Modifier.fillMaxSize(),
         )
         val grab = { surface[0]?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 } }
+        val rate = presentFps()
+        if (rate > 0 && keys.isEmpty()) {
+            // His number, honestly: the picture is grabbed that many times a second and
+            // drawn over the moving one, so what he sees really is that rate.
+            ProcessedFrames(
+                surface = grab,
+                frameRate = { rate },
+                grabSize = { width, height -> width to height },
+                process = { pixels, _, _ -> pixels },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         if (keys.isNotEmpty()) {
             // The keyed picture, over the video surface.
             val keyer = remember { FrameKeyer() }
