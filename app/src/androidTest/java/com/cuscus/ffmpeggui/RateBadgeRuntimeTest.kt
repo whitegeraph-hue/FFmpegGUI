@@ -36,7 +36,9 @@ class RateBadgeRuntimeTest {
 
     private fun log(message: String) = android.util.Log.i("CI-RATE", message)
 
-    private fun installHeavyVideo(name: String): Uri {
+    private fun installHeavyVideo(name: String): Uri = installAsset("ci-heavy-video.mp4", name)
+
+    private fun installAsset(asset: String, name: String): Uri {
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -44,7 +46,7 @@ class RateBadgeRuntimeTest {
         }
         val collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val uri = context.contentResolver.insert(collection, values) ?: error("MediaStore insert failed")
-        instrumentation.context.assets.open("ci-heavy-video.mp4").use { input ->
+        instrumentation.context.assets.open(asset).use { input ->
             context.contentResolver.openOutputStream(uri)?.use { input.copyTo(it) } ?: error("no output stream")
         }
         return uri
@@ -130,12 +132,14 @@ class RateBadgeRuntimeTest {
             // first attempt did. Every other pass keeps a screenshot, named for what
             // the badge was doing at that moment: a state that is only in the log is
             // not evidence.
+            val startedAt = System.currentTimeMillis()
             for (pass in 1..80) {
                 val shown = badgeShown()
                 val at = positionSeconds()
                 val name = "play-" + "%02d".format(pass) + "-" + (if (shown) "badge" else "none")
-                log("${pass} badge=$shown at=$at")
-                samples += "${pass}: badge=$shown at=$at"
+                val wall = (System.currentTimeMillis() - startedAt) / 1000.0
+                log("${pass} wall=${wall}s badge=$shown at=$at")
+                samples += "${pass}: wall=$wall badge=$shown at=$at"
                 if (pass % 2 == 1 && shots < 22) {
                     shots++
                     ShellShot.take(name)
@@ -173,6 +177,53 @@ class RateBadgeRuntimeTest {
                 "the badge appeared at ${seenAt}s and never went away, even after the lower rate: " + samples,
                 goneAt > 0,
             )
+        }
+    }
+
+    /**
+     * The same machine, the same app, a clip it can decode: eight seconds of
+     * 640x360. This is the control for the 4K run. If the playhead keeps up with
+     * the clock here and crawls there, the slow picture is the machine's decoding
+     * of 4K and not the app's clock, and the difference is a number, not an
+     * opinion.
+     */
+    @Test
+    fun smallClipKeepsUpOnTheSameMachine() {
+        val uri = installAsset("ci-test-video.mp4", "ci-small-control.mp4")
+        val intent = Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "video/mp4")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        ActivityScenario.launch<MainActivity>(intent).use {
+            assertTrue("format chooser not shown", Ui.waitFor("Choose a format", 120_000))
+            var opened = false
+            repeat(6) {
+                if (!opened) {
+                    Ui.click("MP4")
+                    opened = Ui.waitFor("Split", 30_000)
+                }
+            }
+            assertTrue("editor toolbar never showed 'Split'", opened)
+            Thread.sleep(3_000)
+            assertTrue("no play control in the editor", Ui.click("Play"))
+            val startedAt = System.currentTimeMillis()
+            var first = -1.0
+            var last = -1.0
+            var lastWall = 0.0
+            for (pass in 1..14) {
+                Thread.sleep(700)
+                val at = positionSeconds() ?: continue
+                val wall = (System.currentTimeMillis() - startedAt) / 1000.0
+                if (first < 0) first = at
+                if (at >= last) {
+                    last = at
+                    lastWall = wall
+                }
+                log("small ${pass} wall=${wall}s at=$at")
+            }
+            val shownSeconds = last - first
+            log("small clip: ${shownSeconds}s of picture in ${lastWall}s of wall time, " +
+                "ratio ${if (lastWall > 0) shownSeconds / lastWall else 0.0}")
         }
     }
 }
