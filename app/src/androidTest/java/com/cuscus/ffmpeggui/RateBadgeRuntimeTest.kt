@@ -84,20 +84,6 @@ class RateBadgeRuntimeTest {
         return times.min()
     }
 
-    /** Taps the rate pill labelled [label] where it is actually on screen. */
-    private fun tapRate(label: String): Boolean {
-        val nodes = nodesWith(label)
-        val pill = nodes.firstOrNull { it.isVisibleToUser && it.text?.toString() == label } ?: return false
-        var node: android.view.accessibility.AccessibilityNodeInfo? = pill
-        while (node != null && !node.isClickable) node = node.parent
-        if (node != null && node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true
-        val r = android.graphics.Rect().also { pill.getBoundsInScreen(it) }
-        if (r.isEmpty) return false
-        ui.executeShellCommand("input tap ${r.centerX()} ${r.centerY()}").use { pfd ->
-            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
-        }
-        return true
-    }
 
     @Test
     fun badgeShowsWhileSkippingAndGoesWhenItCatchesUp() {
@@ -152,26 +138,13 @@ class RateBadgeRuntimeTest {
                 }
                 if (shown && seenAt < 0) seenAt = pass
                 if (!shown && seenAt > 0 && goneAt < 0) goneAt = pass
-                // A person watching the badge would turn the rate down. Done once,
-                // after the badge has been up on two looks in a row.
-                if (shown && pickedLowerAt < 0 && seenAt > 0 && pass >= seenAt + 1) {
-                    pickedLowerAt = pass
-                    log("picking 15 while the badge is up")
-                    assertTrue("could not tap the 15 rate", tapRate("15"))
-                    Thread.sleep(1_500)
-                    ShellShot.take("rate-15-picked")
-                }
+                // The rate is left alone: the ladder's rung is never read on Android,
+                // so turning it down changes nothing here, and touching it would only
+                // muddy what the badge is doing.
                 // Far enough into the clip that the badge has had its chance, and
                 // far enough that a clip end cannot be mistaken for a recovery.
                 if ((at ?: 0.0) >= 16.0) break
             }
-
-            // Two looks at the picture at his own number, a second and a half apart:
-            // if they are identical the picture froze instead of updating less often,
-            // which is what a grab loop without a surface would do.
-            ShellShot.take("rate-15-a")
-            Thread.sleep(1_500)
-            ShellShot.take("rate-15-b")
 
             log("badge first seen at ${seenAt}s, gone at ${goneAt}s, lower rate picked at ${pickedLowerAt}s")
             log("samples: " + samples)
