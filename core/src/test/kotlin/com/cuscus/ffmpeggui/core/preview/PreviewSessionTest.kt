@@ -33,6 +33,10 @@ private class FakeSink(override val capabilities: SinkCapabilities = SinkCapabil
     override fun release() { calls += "release" }
 }
 
+/** The editor's own tick: about sixty a second, which is what the session is fed in the app. */
+private const val TICK_MS = 16.67
+private const val TICK_NANOS = 16_666_667L
+
 class PreviewSessionTest {
 
     private fun clip(id: String, lengthMs: Long, inMs: Long = 0L, transition: Transition? = null) =
@@ -185,6 +189,57 @@ class PreviewSessionTest {
         session.advance(16.0, 16_000_000L)
         assertTrue(session.stepping)
         assertTrue("the engine is paused while stepping: ${sink.calls}", sink.calls.contains("pause"))
+    }
+
+    @Test
+    fun `the badge comes up when the picture runs slower than real time`() {
+        val sink = FakeSink()
+        // Nothing is thrown away: this is the machine that shows frames late instead.
+        sink.stats = SinkFrameStats(droppedFrames = 0L, sourceFps = 30f)
+        val session = PreviewSession(sink, listOf(clip("a", 60_000)))
+        session.play()
+        var now = 0L
+        var position = 0L
+        // Nearly three seconds of wall time, the picture moving a fifth as fast as it should.
+        repeat(160) {
+            now += TICK_NANOS
+            position += 12L
+            sink.position = position
+            session.advance(TICK_MS, now)
+        }
+        assertTrue("a fifth of real time went by with nothing said", session.degraded)
+    }
+
+    @Test
+    fun `a picture that keeps time shows no badge`() {
+        val sink = FakeSink()
+        sink.stats = SinkFrameStats(droppedFrames = 0L, sourceFps = 30f)
+        val session = PreviewSession(sink, listOf(clip("a", 60_000)))
+        session.play()
+        var now = 0L
+        var position = 0L
+        // Three seconds at sixty ticks a second, the picture moving with the wall.
+        repeat(180) {
+            now += TICK_NANOS
+            position += TICK_MS.toLong()
+            sink.position = position
+            session.advance(TICK_MS, now)
+        }
+        assertFalse("the picture kept time and was still called degraded", session.degraded)
+    }
+
+    @Test
+    fun `a window the engine spent loading is not counted against the picture`() {
+        val sink = FakeSink()
+        sink.state = EngineState.Buffering
+        val session = PreviewSession(sink, listOf(clip("a", 60_000)))
+        session.play()
+        var now = 0L
+        repeat(96) {
+            now += TICK_NANOS
+            session.advance(TICK_MS, now)
+        }
+        assertFalse("loading was read as a slow picture", session.degraded)
     }
 
     @Test

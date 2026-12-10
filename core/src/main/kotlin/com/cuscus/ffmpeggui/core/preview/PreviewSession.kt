@@ -137,8 +137,17 @@ class PreviewSession(
     private var heldRung = 0f
     private var downReads = 0
     private var upReads = 0
-    private var badReads = 0
-    private var goodReads = 0
+    // Two things can go wrong, and each is counted on its own: the engine throwing frames
+    // away, and the picture arriving late. One being healthy does not excuse the other.
+    private var dropBad = 0
+    private var dropGood = 0
+    private var dropping = false
+    private var lateBad = 0
+    private var lateGood = 0
+    private var late = false
+    // Whether the picture is keeping time: the clock's own progress against the wall.
+    private var clockWallNanos = 0L
+    private var clockStartMs = 0.0
 
     /** Length of the playing sequence, before speed. */
     val mediaDurationMs: Long get() = timeline.mediaDurationMs
@@ -230,7 +239,12 @@ class PreviewSession(
         val loading = !stepping && state == EngineState.Buffering
         if (!loading) outputClockMs += elapsedMs.coerceAtMost(MAX_TICK_MS)
         // The end: the preview starts over, as a player on repeat would.
-        if (outputClockMs >= timeline.outputDurationMs) outputClockMs = 0.0
+        val wrapped = outputClockMs >= timeline.outputDurationMs
+        if (wrapped) outputClockMs = 0.0
+        // A machine that cannot decode does not throw frames away, it shows them late:
+        // the clock then runs slower than the wall, which is what the badge is about.
+        // The tick that starts over at the end is not a window of anything.
+        measureKeepingTime(nowNanos, if (loading || stepping || wrapped) null else outputClockMs)
         val targetMs = timeline.mediaMsForOutput(outputClockMs.toLong())
         val target = timeline.locate(targetMs)
         val rate = timeline.rateAt(targetMs)
@@ -311,17 +325,7 @@ class PreviewSession(
             is Cadence.Manual -> minOf(asked.fps, source)
             Cadence.Automatic -> source
         }
-        if (aim > 0f) {
-            if (measured >= aim * DEGRADED_SHARE) {
-                badReads = 0
-                goodReads++
-                if (goodReads >= GOOD_AFTER) degraded = false
-            } else {
-                goodReads = 0
-                badReads++
-                if (badReads >= BAD_AFTER) degraded = true
-            }
-        }
+        if (aim > 0f) noteDropping(measured < aim * DEGRADED_SHARE)
         val wanted = cadence.target(measured, sink.capabilities.fpsCeiling)
         if (heldRung <= 0f) {
             heldRung = wanted
@@ -351,6 +355,56 @@ class PreviewSession(
         }
     }
 
+    /**
+     * How much of real time the picture actually advanced by, one window at a time:
+     * 1 is keeping time, 0.2 is running at a fifth of the speed it should. A machine
+     * that cannot decode a file shows the frames late rather than dropping them, so
+     * this, and not the engine's discard count, is what says the preview is drowning.
+     * A window the engine spent loading or stepping is not counted at all.
+     */
+    private fun measureKeepingTime(nowNanos: Long, clockMs: Double?) {
+        if (clockMs == null) {
+            clockWallNanos = 0L
+            return
+        }
+        if (clockWallNanos == 0L) {
+            clockWallNanos = nowNanos
+            clockStartMs = clockMs
+            return
+        }
+        val seconds = (nowNanos - clockWallNanos) / 1_000_000_000.0
+        if (seconds < STATS_WINDOW_SECONDS) return
+        val share = (clockMs - clockStartMs) / 1000.0 / seconds
+        clockWallNanos = nowNanos
+        clockStartMs = clockMs
+        noteLate(share < DEGRADED_SHARE)
+    }
+
+    /** Two bad readings put a signal up, four good ones take it down: one stutter moves nothing. */
+    private fun noteDropping(bad: Boolean) {
+        if (bad) {
+            dropGood = 0
+            dropBad++
+            if (dropBad >= BAD_AFTER) dropping = true
+        } else {
+            dropBad = 0
+            dropGood++
+            if (dropGood >= GOOD_AFTER) dropping = false
+        }
+    }
+
+    private fun noteLate(bad: Boolean) {
+        if (bad) {
+            lateGood = 0
+            lateBad++
+            if (lateBad >= BAD_AFTER) late = true
+        } else {
+            lateBad = 0
+            lateGood++
+            if (lateGood >= GOOD_AFTER) late = false
+        }
+    }
+
     /** What the engine is managing, in frames a second. */
     val measuredFps: Float get() = measured
 
@@ -365,8 +419,7 @@ class PreviewSession(
      * not a degraded picture. It takes two bad readings to say so and four good ones to
      * take it back, so a single stutter does not put a badge on his clip.
      */
-    var degraded: Boolean = false
-        private set
+    val degraded: Boolean get() = dropping || late
 
     /** The instant at [mediaMs] of the sequence, worked out from the timeline alone. */
     private fun snapshotAt(mediaMs: Long): SessionSnapshot {
