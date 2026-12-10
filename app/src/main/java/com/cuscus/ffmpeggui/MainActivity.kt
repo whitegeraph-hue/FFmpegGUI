@@ -68,6 +68,7 @@ import com.cuscus.ffmpeggui.svgedit.SvgEditorScreen
 import com.cuscus.ffmpeggui.svgedit.SvgEditorViewModel
 import com.cuscus.ffmpeggui.settings.AppSettings
 import com.cuscus.ffmpeggui.settings.ExportsUsage
+import com.cuscus.ffmpeggui.settings.PhoneCheckScreen
 import com.cuscus.ffmpeggui.settings.SettingsCategory
 import com.cuscus.ffmpeggui.settings.SettingsCategoryScreen
 import com.cuscus.ffmpeggui.settings.SettingsScreen
@@ -1322,6 +1323,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenCategory = { category -> navController.navigate(Screen.settingsCategory(category)) },
                                 onOpenAbout = { navController.navigate(Screen.About.route) },
                                 onOpenWelcome = { navController.navigate(Screen.Welcome.route) },
+                                onOpenPhoneCheck = { navController.navigate(Screen.PhoneCheck.route) },
                                 onReset = settingsRepository::reset,
                                 onBack = { navController.popBackStack() },
                             )
@@ -1511,6 +1513,10 @@ class MainActivity : ComponentActivity() {
                                     },
                                 )
                             }
+                        }
+
+                        composable(Screen.PhoneCheck.route) {
+                            PhoneCheckScreen(onBack = { navController.popBackStack() })
                         }
 
                         composable(Screen.About.route) {

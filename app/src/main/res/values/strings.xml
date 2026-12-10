@@ -1542,6 +1542,15 @@
     <string name="settings_notification_system">Notification settings</string>
     <string name="settings_notification_system_summary">Sound, lock screen and more, in Android\'s settings.</string>
     <string name="settings_about">About</string>
+    <string name="settings_phone_check">What this phone can do</string>
+    <string name="settings_phone_check_summary">Measure the preview on this phone</string>
+    <string name="phone_check_title">What this phone can do</string>
+    <string name="phone_check_explain">One press plays a short test clip at two sizes, plain and with a look on, and counts the frames that reach the screen. It takes about a minute. Nothing leaves the phone.</string>
+    <string name="phone_check_start">Measure this phone</string>
+    <string name="phone_check_running">Measuring</string>
+    <string name="phone_check_copy">Copy the details</string>
+    <string name="phone_check_copied">Copied</string>
+    <string name="phone_check_failed">The check could not finish on this phone.</string>
     <string name="settings_github">Source code</string>
     <string name="settings_github_summary">github.com/marcomorosi06/FFmpegGUI</string>
     <string name="settings_kofi">Support the project</string>

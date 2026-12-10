@@ -3,6 +3,10 @@
 package com.cuscus.ffmpeggui.settings
 
 import androidx.compose.foundation.selection.selectableGroup
+import android.view.TextureView
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.launch
 import com.cuscus.ffmpeggui.onboarding.HapticPad
 import com.cuscus.ffmpeggui.onboarding.ThemeTile
 import com.cuscus.ffmpeggui.onboarding.popIn
@@ -228,6 +232,8 @@ fun SettingsScreen(
     onBack: () -> Unit,
     /** Shows the welcome again. */
     onOpenWelcome: () -> Unit = {},
+    /** Opens the preview check: what this phone can do, measured on the phone. */
+    onOpenPhoneCheck: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -262,6 +268,18 @@ fun SettingsScreen(
         SettingsGroup(
             title = stringResource(R.string.about_project),
             rows = listOf<@Composable (Shape) -> Unit>(
+                { shape ->
+                    SettingsRow(
+                        shape = shape,
+                        icon = Icons.Rounded.Speed,
+                        title = stringResource(R.string.settings_phone_check),
+                        summary = stringResource(R.string.settings_phone_check_summary),
+                        badge = MaterialShapes.Gem,
+                        colors = ToneColors(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer),
+                        onClick = onOpenPhoneCheck,
+                        trailing = { Chevron() },
+                    )
+                },
                 { shape ->
                     SettingsRow(
                         shape = shape,
@@ -1707,6 +1725,90 @@ internal fun ConfirmDialog(
                 ) {
                     Text(confirm, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1)
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The preview check: one button, one sentence, one copy. It measures what this
+ * phone can do with the preview and says it in words a person can act on; the
+ * numbers live in the copy block, for whoever is diagnosing.
+ */
+@Composable
+fun PhoneCheckScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var step by remember { mutableStateOf("") }
+    var report by remember { mutableStateOf<PhoneReport?>(null) }
+    var problem by remember { mutableStateOf(false) }
+    var copied by remember { mutableStateOf(false) }
+    val surface = remember { arrayOfNulls<TextureView>(1) }
+    SettingsPage {
+        SettingsHeader(
+            title = stringResource(R.string.phone_check_title),
+            onBack = onBack,
+            icon = Icons.Rounded.Speed,
+            shape = MaterialShapes.Gem,
+        )
+        Text(
+            text = stringResource(R.string.phone_check_explain),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        // The picture the check plays into: small, and it shows the test clip while it runs.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(200.dp)
+                .background(androidx.compose.ui.graphics.Color.Black, RoundedCornerShape(28.dp)),
+            contentAlignment = androidx.compose.ui.Alignment.Center,
+        ) {
+            AndroidView(
+                factory = { ctx -> TextureView(ctx).also { surface[0] = it } },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        androidx.compose.material3.Button(
+            onClick = {
+                val view = surface[0] ?: return@Button
+                busy = true
+                problem = false
+                report = null
+                copied = false
+                scope.launch {
+                    val outcome = runCatching { PhoneCheck.run(context, view) { line -> step = line } }
+                    busy = false
+                    step = ""
+                    outcome.onSuccess { report = it }.onFailure { problem = true }
+                }
+            },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Rounded.Speed, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(if (busy) R.string.phone_check_running else R.string.phone_check_start))
+        }
+        if (busy && step.isNotBlank()) {
+            Text(step, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (problem) {
+            Text(stringResource(R.string.phone_check_failed), style = MaterialTheme.typography.bodyLarge)
+        }
+        report?.let { shown ->
+            Text(shown.verdict, style = MaterialTheme.typography.titleMedium)
+            androidx.compose.material3.OutlinedButton(
+                onClick = {
+                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("FFmpegGUI preview check", shown.details))
+                    copied = true
+                },
+            ) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(if (copied) R.string.phone_check_copied else R.string.phone_check_copy))
             }
         }
     }

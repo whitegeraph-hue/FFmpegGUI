@@ -14,6 +14,8 @@ sealed class Screen(val route: String) {
     data object Transcript : Screen("transcript")
     data object Settings : Screen("settings")
     data object About : Screen("about")
+    /** The preview check: what this phone can do, measured on the phone. */
+    data object PhoneCheck : Screen("phone_check")
     data object Welcome : Screen("welcome")
     /** The compressor: a file made smaller in one go. */
     data object Compress : Screen("compress")
