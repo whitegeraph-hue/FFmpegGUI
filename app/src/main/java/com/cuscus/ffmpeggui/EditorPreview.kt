@@ -2942,13 +2942,25 @@ private fun PreviewRate(
 ) {
     val glass = Color.Black.copy(alpha = 0.6f)
     val motion = MaterialTheme.motionScheme
+    // Once it has appeared it stays a few seconds, even if the app has already
+    // caught up: a badge that flashes for a second is a badge nobody reads.
+    var showing by remember { mutableStateOf(false) }
+    val skipping = playback.skippingFrames.value
+    LaunchedEffect(skipping) {
+        if (skipping) {
+            showing = true
+        } else if (showing) {
+            delay(BADGE_HOLD_MS)
+            showing = false
+        }
+    }
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         AnimatedVisibility(
-            visible = playback.skippingFrames.value,
+            visible = showing,
             enter = scaleIn(motion.fastSpatialSpec()) + fadeIn(motion.fastEffectsSpec()),
             exit = scaleOut(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
         ) {
@@ -3009,6 +3021,9 @@ private fun RatePill(label: String, chosen: Boolean, onPick: () -> Unit) {
         )
     }
 }
+
+/** How long the skipping-frames badge stays after the app catches up again (ms). */
+private const val BADGE_HOLD_MS = 3_000L
 
 /** How far away a soft shadow's letters are drawn, so that only their cast shadow shows (pixels). */
 private const val SHADOW_CAST = 20_000f
