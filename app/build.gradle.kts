@@ -37,28 +37,20 @@ android {
         versionCode = 3
         versionName = "0.3-alpha"
 
-        // The FFmpeg runtime ships 64-bit libraries only. Without this filter a 32-bit
-        // device could install the app and then fail to load FFmpeg.
-        ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
-        }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // The release APK ships one chip type: the emulator's libraries are 75 MB
-    // that a phone never runs, and the download is what a person pays for.
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("arm64-v8a")
-            isUniversalApk = false
-        }
-    }
-
     buildTypes {
         release {
+            // A phone never runs the emulator's libraries, and they are most of
+            // the download: the release build carries the phone's chip type only.
+            // The FFmpeg runtime ships 64-bit libraries only, so 32-bit devices
+            // could install an app that then fails to load it; the filter keeps
+            // them out.
+            ndk {
+                abiFilters += listOf("arm64-v8a")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -67,6 +59,11 @@ android {
             )
         }
         debug {
+            // The emulator the runtime tests run on is x86_64, so the debug build
+            // keeps both chip types.
+            ndk {
+                abiFilters += listOf("arm64-v8a", "x86_64")
+            }
             isMinifyEnabled = false
             applicationIdSuffix = ".cliptest20261123"
             versionNameSuffix = "-clip-test"
