@@ -34,11 +34,16 @@ Then sign the release APK and check the certificate matches the fingerprint
 above:
 
 ```sh
+# apksigner reads one password per file and stops at the end of it, so the
+# keystore password goes in two files, each on one line with a trailing newline.
+printf '%s\n' "$KEYSTORE_PASSWORD" > /tmp/ks1.txt
+printf '%s\n' "$KEYSTORE_PASSWORD" > /tmp/ks2.txt
 apksigner sign --ks /tmp/restored/ffmpeggui-release.jks --ks-key-alias ffmpeggui \
-  --ks-pass file:/tmp/keystorepass.txt --key-pass file:/tmp/keystorepass.txt \
+  --ks-pass file:/tmp/ks1.txt --key-pass file:/tmp/ks2.txt \
   --out app-signed.apk app-release-unsigned.apk
 apksigner verify --print-certs app-signed.apk
+rm -f /tmp/ks1.txt /tmp/ks2.txt /tmp/passphrase.txt
 ```
 
-Both password files need a trailing newline for `apksigner`, and both are deleted
-afterwards.
+Restoring this way was tested on 2026-12-10: the decrypted keystore signed a
+release APK and `apksigner` reported the fingerprint above.
