@@ -1,0 +1,84 @@
+# Does the playhead jump, or was the reader late?
+#
+# PlaybackAdvancesRuntimeTest reads the position off the screen once a second and
+# asks that it changed at least three times. It failed once on a commit whose app
+# code was identical to a green run, so the question is whether the clock jumps or
+# whether the reader is slow enough on this machine to miss the middle.
+#
+# The app's own CI-RATE line answers it: it prints the clock, the player's real
+# position, the gap and whether the engine was moved, once a second. So this runs
+# the same test three times back to back on the same emulator and keeps both logs
+# for every run: the labels the test read, and what the preview was doing.
+name: Playback clock repeat
+
+on:
+  push:
+    branches:
+      - linux-desktop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install the Android SDK packages
+        run: |
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SM" ] || SM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$SM" --sdk_root="$ANDROID_HOME" --licenses > /dev/null
+          "$SM" --sdk_root="$ANDROID_HOME" "platforms;android-37.1" "build-tools;37.0.0"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Fetch the pinned FFmpeg runtime
+        run: bash scripts/fetch-ffmpeg-kit-next.sh
+
+      - name: Build the app and the on-device tests
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace 2>&1 | tee build.log
+
+      - name: Keep the build log when it fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playback-clock-build-log
+          path: build.log
+          retention-days: 5
+          if-no-files-found: ignore
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      # One line: the runner runs each line in its own shell. Each run gets its own
+      # logcat snapshot, taken inside the emulator session, before the next run
+      # starts, so a run's lines cannot be mixed with the one before it.
+      - name: Run the playback clock test three times
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          disable-linux-hw-accel: false
+          script: mkdir -p ci-shots; failed=0; for i in 1 2 3; do adb logcat -c; ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cuscus.ffmpeggui.PlaybackAdvancesRuntimeTest --stacktrace > run-$i-gradle.txt 2>&1; rc=$?; echo "run $i exit $rc" >> ci-shots/summary.txt; [ $rc -ne 0 ] && failed=1; adb logcat -d -s CI-CLOCK CI-RATE > ci-shots/run-$i-log.txt; adb pull /sdcard/ci-shots/ ci-shots/run-$i-shots/ > /dev/null 2>&1 || true; cp run-$i-gradle.txt ci-shots/; done; exit $failed
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playback-clock-repeat
+          path: ci-shots/
+          retention-days: 5
+          if-no-files-found: ignore
