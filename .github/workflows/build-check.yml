@@ -42,7 +42,11 @@ jobs:
         run: bash scripts/fetch-ffmpeg-kit-next.sh
 
       - name: Core tests and app build
-        run: ./gradlew :core:test :app:assembleDebug --stacktrace 2>&1 | tee build.log
+        # pipefail, so a failing build is not hidden by tee's exit code: without it a
+        # red build still marked this step green and only the release step went red.
+        run: |
+          set -o pipefail
+          ./gradlew :core:test :app:assembleDebug --stacktrace 2>&1 | tee build.log
 
       # The compiler's own words, as a file: the log itself cannot be read from here.
       - name: Keep the build log when it fails
