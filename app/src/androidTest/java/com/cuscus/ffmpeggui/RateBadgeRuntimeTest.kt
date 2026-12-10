@@ -53,37 +53,25 @@ class RateBadgeRuntimeTest {
     }
 
     /**
-     * The nodes showing [text], looked up in every window the app owns. The
-     * indexed search is what makes this fast enough to watch a badge that comes
-     * and goes; the app's own window is not always the one reported as active, so
-     * every window is asked, not only that one.
+     * The labels on screen. The indexed search (findAccessibilityNodeInfosByText)
+     * returns nothing for this app's Compose tree, which cost two runs: it read
+     * "no badge" while a screenshot of the same moment showed the badge. Walking
+     * every window the way the other runtime tests do is slower but it is the only
+     * thing that has ever read this screen correctly.
      */
-    private fun nodesWith(text: String): List<android.view.accessibility.AccessibilityNodeInfo> {
-        // Without this flag the windows of the app are not handed out at all, and
-        // every lookup comes back empty: the first attempts read nothing for this
-        // reason, not because the app was quiet.
-        ui.serviceInfo = ui.serviceInfo.apply {
-            flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-        }
-        val out = mutableListOf<android.view.accessibility.AccessibilityNodeInfo>()
-        ui.windows.forEach { w -> w.root?.findAccessibilityNodeInfosByText(text)?.let { out += it } }
-        ui.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.let { out += it }
-        return out
-    }
+    private fun labels(): List<String> = Ui.texts()
 
     /** Is the badge on screen right now? */
-    private fun badgeShown(): Boolean = nodesWith("Skipping frames").any { it.isVisibleToUser }
+    private fun badgeShown(): Boolean = labels().any { it.contains("Skipping frames", ignoreCase = true) }
 
     /** The playhead's own time in seconds, from the two times the editor shows. */
     private fun positionSeconds(): Double? {
-        val times = nodesWith("00:").mapNotNull { it.text?.toString() }
-            .mapNotNull { Regex("(\\d{1,2}):(\\d{2})\\.(\\d)").find(it) }
+        val times = labels().mapNotNull { Regex("(\\d{1,2}):(\\d{2})\\.(\\d)").find(it) }
             .map { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() + it.groupValues[3].toInt() / 10.0 }
             .distinct()
         if (times.isEmpty()) return null
         return times.min()
     }
-
 
     @Test
     fun badgeShowsWhileSkippingAndGoesWhenItCatchesUp() {
