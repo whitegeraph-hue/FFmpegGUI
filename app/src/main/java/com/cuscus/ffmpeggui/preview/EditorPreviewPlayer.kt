@@ -19,7 +19,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.image.ImageOutput
 import com.cuscus.ffmpeggui.core.audio.AudioStage
+import com.cuscus.ffmpeggui.core.preview.PreviewSession
 import com.cuscus.ffmpeggui.core.preview.PreviewTimeline
+import com.cuscus.ffmpeggui.core.preview.SessionClip
 import com.cuscus.ffmpeggui.core.preview.ReversedSound
 import com.cuscus.ffmpeggui.core.preview.ReversedSoundRequest
 import com.cuscus.ffmpeggui.core.preview.PreviewTimeline.MediaPoint
@@ -195,6 +197,12 @@ class EditorPreviewPlayer(context: Context) {
         liveAudio.spectrum.attach(incomingPlayer, incomingTap)
         liveAudio.spectrum.attach(reversePlayer, reverseTap)
     }
+    /** The engine behind the shared sink contract (see Media3Sink). */
+    private val sink = Media3Sink(videoPlayer, incomingPlayer, reversePlayer)
+
+    /** The shared preview session: it owns the sequence and how each clip plays. */
+    private val session = PreviewSession(sink, emptyList())
+
     private val reverseBooster = GainBooster()
     private var reverseLoaded: Uri? = null
     private var reverseParameters: PlaybackParameters? = null
@@ -421,8 +429,25 @@ class EditorPreviewPlayer(context: Context) {
             return
         }
         appliedHeads = heads
-        videoPlayer.setMediaItems(newClips.mapIndexed { index, clip -> mediaItem(clip, heads.getOrElse(index) { 0L }) })
-        videoPlayer.prepare()
+        // The playlist is the engine's business now: the session hands the sink the clips
+        // and the head each item starts at, and Media3Sink turns that into ExoPlayer items.
+        // The clock above is still this player's own until the tick moves into the session
+        // (next cut); the session is already the one that knows where each item starts.
+        session.setSequence(newClips.mapIndexed { index, clip ->
+            val level = levels.getOrElse(index) { ClipLevels() }
+            SessionClip(
+                clip = clip.toSinkClip(),
+                lengthMs = lengths.getOrElse(index) { clip.expectedLengthMs },
+                speed = level.speed,
+                reversed = level.reversed,
+                curve = level.curve,
+                keepPitch = level.keepPitch,
+                gain = level.gain,
+                fadeInSeconds = level.fadeInSeconds,
+                fadeOutSeconds = level.fadeOutSeconds,
+                transition = level.transition,
+            )
+        })
         seekToMedia(timeline.mediaMsForOutput(previousOutputMs))
         applyPlayState()
     }
