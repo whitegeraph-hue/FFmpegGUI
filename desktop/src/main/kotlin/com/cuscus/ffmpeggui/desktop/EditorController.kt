@@ -13,7 +13,7 @@ import kotlinx.coroutines.*
 import java.io.File
 import java.util.UUID
 
-class EditorController(val scope: CoroutineScope, val autosave:DesktopAutosave=DesktopAutosave()) {
+class EditorController(val scope: CoroutineScope, val autosave:DesktopAutosave=DesktopAutosave(), val proxies:DesktopProxies=DesktopProxies()) {
     var autosaveStatus by mutableStateOf("Automatic recovery ready")
         private set
     private var autosaveJob:Job?=null
@@ -111,6 +111,67 @@ class EditorController(val scope: CoroutineScope, val autosave:DesktopAutosave=D
     var studioText by mutableStateOf("")
     var studioCatalog by mutableStateOf(com.cuscus.ffmpeggui.core.command.studio.FfmpegCatalog.BUILT_IN)
     val player=DesktopPlayer(scope,media)
+
+    // ---- Preview copies: the low-spec path through editing ----------------
+    var previewQuality by mutableStateOf(PreviewQuality.AUTOMATIC)
+        private set
+    var previewCopyStatus by mutableStateOf("Preview copies are not needed yet.")
+        private set
+    private var proxyJob:Job?=null
+    private val previewHeights=java.util.HashMap<String,Int>()
+    init {
+        media.previewCopy = { path -> synchronized(previewHeights) {previewHeights[path]}?.let {height->proxies.ready(File(path),height)?.path} }
+    }
+
+    fun usePreviewQuality(value:PreviewQuality) {
+        if(previewQuality==value)return
+        previewQuality=value;refreshPreviewCopies()
+    }
+
+    /**
+     * Makes preview copies for the heavy footage of this project, one file at a time,
+     * in the background. Editing never waits for one and never fails without one.
+     */
+    fun refreshPreviewCopies() {
+        proxyJob?.cancel();proxyJob=null
+        synchronized(previewHeights){previewHeights.clear()}
+        val p=project
+        if(p==null) {previewCopyStatus="Preview copies are not needed yet.";return}
+        val wanted=p.sources.filter {PreviewPolicy.wantsCopy(previewQuality,it.info)}
+        if(wanted.isEmpty()) {
+            previewCopyStatus=when(previewQuality) {
+                PreviewQuality.FULL -> "Full quality: the original files are decoded as they are."
+                else -> "This footage is light enough. No preview copy is needed."
+            }
+            return
+        }
+        proxyJob=scope.launch {
+            var made=0
+            for(source in wanted) {
+                val file=File(source.path)
+                val height=PreviewPolicy.heightFor(source.info)
+                val existing=proxies.ready(file,height)
+                if(existing!=null) {synchronized(previewHeights){previewHeights[source.path]=height};made++;continue}
+                previewCopyStatus="Making a ${height}p preview copy of ${file.name} in the background. Editing continues."
+                try {
+                    proxies.build(file,source.info,height) {fraction->
+                        previewCopyStatus="Making a ${height}p preview copy of ${file.name}: ${(fraction*100).toInt()}%. Editing continues."
+                    }
+                    synchronized(previewHeights){previewHeights[source.path]=height};made++
+                } catch(e:CancellationException) {throw e}
+                catch(e:Exception) {previewCopyStatus="Preview copy failed for ${file.name}: ${e.message} Editing continues on the original file."}
+            }
+            if(made>0)previewCopyStatus="Preview copies ready for $made of ${wanted.size} files. Scrubbing uses them; export uses the originals."
+        }
+    }
+
+    /** Deletes every preview copy on this machine. Nothing else is touched. */
+    fun clearPreviewCopies() {
+        proxyJob?.cancel();proxyJob=null
+        synchronized(previewHeights){previewHeights.clear()}
+        val removed=proxies.clear()
+        previewCopyStatus=if(removed==0) "There were no preview copies to delete." else "Deleted $removed preview copies. The next heavy project makes new ones."
+    }
     val id: () -> String = { UUID.randomUUID().toString() }
 
     fun work(message: String, block: suspend () -> Unit) {
@@ -136,6 +197,7 @@ class EditorController(val scope: CoroutineScope, val autosave:DesktopAutosave=D
         player.stop();rendered?.delete();rendered=null;previewFrame=null;inspectedOutputMs=null;sourceFrame=null;drawingFrame=null
         project=loaded;savedProject=loaded;selectedSource=0;smartClipId=null;history.clear();future.clear();resetAnalysis()
         position=0;pruneMasks();seek(0);if(saveInitial)queueAutosave() else autosaveStatus="Manual project opened"
+        refreshPreviewCopies()
     }
     fun openProject(file:File)=work("Opening project…") {
         // Validate first so a rejected project cannot disturb the current edit.
@@ -466,15 +528,22 @@ class EditorController(val scope: CoroutineScope, val autosave:DesktopAutosave=D
             current.sources[0].info.isVideo -> OutputFormat.MP4
             else -> OutputFormat.WAV
         })
+        // A preview is judged on timing, cuts and effects, not on delivery sharpness. Above 720
+        // lines the render itself is the slow part on a cheap laptop, so the preview is rendered
+        // smaller and the status line says so. Export keeps the chosen resolution.
+        val outputHeight=when(val chosen=p.encoding.resolution) {Resolution.ORIGINAL->p.sources.first().info.height;else->chosen.height}
+        val smallerPreview=previewQuality!=PreviewQuality.FULL && outputHeight>720 && p.format.hasVideo
+        val preview=p.takeIf {!smallerPreview} ?: p.copy(encoding=p.encoding.copy(resolution=Resolution.P720))
         player.stop();inspectedOutputMs=null
-        val file=File.createTempFile("ffmpeggui-preview-", ".${p.format.extension}").apply { delete() }
+        val file=File.createTempFile("ffmpeggui-preview-", ".${preview.format.extension}").apply { delete() }
         work("Rendering an exact edited preview. This includes cuts and effects…") {
             try {
-                exporter.export(p,file){status=it}
+                exporter.export(preview,file){status=it}
                 rendered?.delete(); rendered=file
-                if (p.format.hasVideo || p.format.isImage) previewFrame=media.frame(file.path,0)?.toComposeImageBitmap()
-                if(playWhenReady && !p.sources[0].info.isStill)player.play(file,p.outputAt(position))
-                status=if(p.sources[selectedSource].info.isStill) "Edited picture is ready. Source file is unchanged." else "Edited preview is ready. Play inside the editor to inspect audio and motion."
+                if (preview.format.hasVideo || preview.format.isImage) previewFrame=media.frame(file.path,0)?.toComposeImageBitmap()
+                if(playWhenReady && !preview.sources[0].info.isStill)player.play(file,preview.outputAt(position))
+                val note=if(smallerPreview)" Preview rendered at 720p to stay smooth on this machine; Export keeps your chosen quality." else ""
+                status=if(preview.sources[selectedSource].info.isStill) "Edited picture is ready. Source file is unchanged." else "Edited preview is ready. Play inside the editor to inspect audio and motion."+note
             } catch (e: Exception) { file.delete(); throw e }
         }
     }
@@ -563,7 +632,7 @@ class EditorController(val scope: CoroutineScope, val autosave:DesktopAutosave=D
         onStopFollowCrop={ job?.cancel(); followStatus=FollowCropStatus.Idle },
         onClearFollowCrop={ project?.let { mutate(it.copy(followCrop=null)) } }, onOpenCutoutModel={ tab="Models" }
     )
-    fun close() { autosaveJob?.cancel();player.stop(); job?.cancel(); frameJob?.cancel(); rendered?.delete() }
+    fun close() { autosaveJob?.cancel();proxyJob?.cancel();player.stop(); job?.cancel(); frameJob?.cancel(); rendered?.delete() }
 }
 private fun toggle(set: Set<Int>, index: Int) = if (index in set) set-index else set+index
 fun time(ms: Long) = java.lang.String.format(java.util.Locale.US,"%d:%02d.%01d",ms/60000,(ms/1000)%60,(ms/100)%10)

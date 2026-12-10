@@ -82,7 +82,9 @@ fun main() = if (System.getenv("FFMPEGGUI_MODEL_WORKER") != null) {
     var recoveryFiles by remember {mutableStateOf(controller.autosave.entries())}
     var deleteRecovery by remember {mutableStateOf<File?>(null)}
     var recoveryLabels by remember {mutableStateOf<Map<String,String>>(emptyMap())}
-    var showRecovery by remember {mutableStateOf(recoveryFiles.isNotEmpty())}
+    // Never a dialog over the empty editor: a quiet line offers the saves, and Recover opens the list.
+    var showRecovery by remember {mutableStateOf(false)}
+    var recoveryNoticeDismissed by remember {mutableStateOf(false)}
     var pendingDiscard by remember {mutableStateOf<(() -> Unit)?>(null)}
     fun protectEdits(action:()->Unit) {if(controller.hasUnsavedChanges || controller.busy)pendingDiscard=action else action()}
     val displaySize=java.awt.Toolkit.getDefaultToolkit().screenSize
@@ -105,6 +107,7 @@ fun main() = if (System.getenv("FFMPEGGUI_MODEL_WORKER") != null) {
             if(showRecovery)recoveryLabels=withContext(Dispatchers.IO) {recoveryFiles.associate {it.path to controller.autosave.label(it)}}
         }
         LaunchedEffect(Unit) {
+            controller.usePreviewQuality(PreviewQuality.of(preferences.get("previewQuality",null)))
             System.getenv("FFMPEGGUI_OPEN")?.let { controller.open(it) }
             System.getenv("FFMPEGGUI_PROJECT")?.let {path->controller.openProject(File(path))}
             System.getenv("FFMPEGGUI_TAB")?.let { controller.tab=it }
@@ -193,6 +196,15 @@ fun main() = if (System.getenv("FFMPEGGUI_MODEL_WORKER") != null) {
                     if(compact)Surface(shape=RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surfaceContainerLow) {
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=if(short)0.dp else 8.dp,vertical=0.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {ProjectActions()}
                     }
+                    if(!recoveryNoticeDismissed) DesktopRecovery.launchNotice(recoveryFiles)?.let {line->
+                        Surface(shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.secondaryContainer) {
+                            Row(Modifier.fillMaxWidth().padding(start=12.dp,end=4.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                Text(line,Modifier.weight(1f),style=MaterialTheme.typography.labelMedium,maxLines=2,overflow=TextOverflow.Ellipsis)
+                                TextButton(onClick={recoveryFiles=controller.autosave.entries();showRecovery=true},contentPadding=PaddingValues(horizontal=10.dp)){Text("Review")}
+                                TextButton(onClick={recoveryNoticeDismissed=true},contentPadding=PaddingValues(horizontal=10.dp)){Text("Dismiss")}
+                            }
+                        }
+                    }
                     if(!short)Text("Work in progress: not all Android editors and AI tools have been ported. Originals are never edited.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     HorizontalDivider()
                     val project=controller.project
@@ -237,6 +249,7 @@ fun main() = if (System.getenv("FFMPEGGUI_MODEL_WORKER") != null) {
                                     }
                                     if(!short)Text("%.3f s output · 25fps".format(java.util.Locale.US,(if(controller.player.engaged)controller.player.positionMs else project.outputAt(controller.position))/1000.0),style=MaterialTheme.typography.labelSmall,maxLines=1)
                                     controller.player.notice?.let {notice->Text(if(short)"Silent video · audio output unavailable" else notice,style=MaterialTheme.typography.labelSmall,maxLines=if(short)1 else 2,overflow=TextOverflow.Ellipsis,modifier=Modifier.clickable {playbackNotice=notice})}
+                                    if(controller.previewCopyStatus.startsWith("Making a"))Text(controller.previewCopyStatus,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Ellipsis)
                                     controller.player.failure?.let {failure->Text(if(short)"Playback unavailable. Click for details." else failure,color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.labelSmall,maxLines=if(short)1 else 3,overflow=TextOverflow.Ellipsis,modifier=Modifier.clickable {controller.error=failure})}
                                 }}
                                 @Composable fun RowScope.InspectorPane() {Surface(Modifier.width(workspace.inspectorWidth.coerceAtMost(if(narrow)300 else if(compact)400 else 520).dp).fillMaxHeight(),shape=RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -381,6 +394,13 @@ fun main() = if (System.getenv("FFMPEGGUI_MODEL_WORKER") != null) {
                             TextButton(onClick={showMarkers=true;showSettings=false},enabled=controller.project!=null){Text("Timeline markers")}
                             Text("Preview",style=MaterialTheme.typography.titleMedium)
                             Text("Play edit renders the edited result first, then plays it with sound. Edits invalidate that render. Source view does not show effects live.")
+                            Text("Preview quality",style=MaterialTheme.typography.titleMedium)
+                            Text("Editing reads a preview. Export always reads your original files at the quality you chose, so this only changes how the editor feels.")
+                            FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {PreviewQuality.entries.forEach {q->FilterChip(controller.previewQuality==q,{controller.usePreviewQuality(q);preferences.put("previewQuality",q.name)},label={Text(q.title)})}}
+                            Text(controller.previewQuality.detail,style=MaterialTheme.typography.bodySmall)
+                            Text(controller.previewCopyStatus,style=MaterialTheme.typography.bodySmall)
+                            Text("Preview copies live in your cache folder, never in a project or an export. A copy is made only for the files you opened, one at a time, in the background, and is skipped when the disk is short.",style=MaterialTheme.typography.bodySmall)
+                            TextButton(onClick={controller.clearPreviewCopies()}){Text("Delete preview copies")}
                             Text("Current shortcuts: "+workspace.shortcuts.entries.filter {it.value.isNotBlank()}.joinToString("; ") {"${it.key}: ${it.value}"}+". Timeline shortcuts run after clicking the timeline, not while typing in fields. Project Undo/Redo do not run while typing in fields. Customize these in Customize workspace. Escape clears clip selection or cancels a drag. Click or drag the ruler to stop playback, seek and focus the timeline. Release stays paused. Click inside a clip to select and seek; double-click to open controls. Source in/out follow source time, including reverse. Transitions move with their clip. Drag near a timeline edge to auto-scroll.",style=MaterialTheme.typography.bodySmall)
                             Text("Automatic recovery: edits save locally after a short pause and on normal close, even without a project filename. Recover reopens automatic saves. Save project keeps a separate manual copy. Sources must stay in place. Power loss can lose the most recent edits before the save finishes. Unapplied dialog drafts are not project edits.")
                             Text("Development preview. Not every mobile feature is available yet. Original files are never edited.",style=MaterialTheme.typography.bodySmall)

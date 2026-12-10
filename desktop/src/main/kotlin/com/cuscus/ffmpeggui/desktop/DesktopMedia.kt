@@ -94,15 +94,39 @@ class DesktopMedia(val process: DesktopProcess = DesktopProcess()) {
         val rate = video?.get("avg_frame_rate")?.jsonPrimitive?.content?.split('/')?.let { if (it.size == 2 && it[1].toFloatOrNull() != 0f) (it[0].toFloatOrNull() ?: 0f) / (it[1].toFloatOrNull() ?: 1f) else 0f } ?: 0f
         return DesktopSource(file.path, MediaInfo.of(duration, video != null, w, h, file.length(), audio, still, frameRate = rate,hasAlpha=video?.get("pix_fmt")?.jsonPrimitive?.content?.let {it.startsWith("rgba") || it.startsWith("bgra") || it.startsWith("argb") || it.startsWith("abgr") || it.startsWith("yuva") || it.startsWith("gbrap") || it.startsWith("ya")} ?: false),aiPicture=video!=null && DesktopProvenance.aiPicture(file),aiSpeech=audio && DesktopProvenance.aiSpeech(file))
     }
+    /**
+     * The file to decode for on-screen frames: a preview copy when the editor has one,
+     * the original otherwise. Export, masks and model runs read the original directly.
+     */
+    @Volatile var previewCopy: (String) -> String? = { null }
+
+    fun previewPath(path: String): String = previewCopy(path)?.takeIf { File(it).isFile } ?: path
+
+    /** Frames already decoded on screen this session, kept as PNG bytes so every caller gets its own image. */
+    private val frameCache = object : java.util.LinkedHashMap<String, ByteArray>(24, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?) = size > 24
+    }
+
     suspend fun frame(path: String, atMs: Long, filters: String? = null): BufferedImage? {
+        val input = previewPath(path)
+        val stamp = File(input).let {"${it.length()}:${it.lastModified()}"}
+        val key = "$input|$stamp|$atMs|${filters.orEmpty()}"
+        synchronized(frameCache) { frameCache[key] }?.let { bytes ->
+            return runCatching { ImageIO.read(java.io.ByteArrayInputStream(bytes)) }.getOrNull()
+        }
         val target = File.createTempFile("ffmpeggui-frame-", ".png")
         val directory=Files.createTempDirectory("ffmpeggui-upright-").toFile()
         return try {
-            val input=DesktopStillInputs.resolve(path,directory)
-            val args = mutableListOf("ffmpeg", "-y", "-v", "error", "-ss", (atMs/1000.0).toString(), "-i", input, "-frames:v", "1")
+            val source=DesktopStillInputs.resolve(input,directory)
+            val args = mutableListOf("ffmpeg", "-y", "-v", "error", "-ss", (atMs/1000.0).toString(), "-i", source, "-frames:v", "1")
             args += listOf("-vf", listOfNotNull(filters, "scale=960:640:force_original_aspect_ratio=decrease").joinToString(","), target.path)
             process.checked(args)
-            ImageIO.read(target)
+            val image=ImageIO.read(target)
+            if(image!=null) runCatching {
+                val bytes=java.io.ByteArrayOutputStream().use {out->ImageIO.write(image,"png",out);out.toByteArray()}
+                if(bytes.size<=4_000_000)synchronized(frameCache){frameCache[key]=bytes}
+            }
+            image
         } finally { target.delete();directory.deleteRecursively() }
     }
     suspend fun samples(path: String): FloatArray {
