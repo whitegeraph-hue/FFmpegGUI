@@ -32,7 +32,8 @@ data class ClipFill(
     /** How long the clip takes, said in plain words by [InpaintTime.words]. */
     val estimateMillis: Long
         get() = when (path) {
-            FillPath.STILL -> InpaintTime.OVERHEAD_MS
+            // Filled once, but every frame still goes out and comes back.
+            FillPath.STILL -> InpaintTime.OVERHEAD_MS + InpaintTime.FRAME_IO_MS * frames
             FillPath.EVERY_FRAME -> InpaintTime.estimate(method, frames) ?: InpaintTime.OVERHEAD_MS
         }
 

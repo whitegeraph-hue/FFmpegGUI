@@ -25,8 +25,16 @@ object InpaintTime {
     /** LaMa on a phone's processor: seconds a frame (208 MB of weights, 51 million of them). */
     const val BEST_MS_PER_FRAME = 12_000L
 
-    /** Taking the frames out and putting them back: about this much, whatever the clip. */
+    /** Loading the model and starting the job: about this much, whatever the clip. */
     const val OVERHEAD_MS = 5_000L
+
+    /**
+     * Taking a frame out of the video and putting it back (a picture written and
+     * read per frame): measured at a quarter of a second a frame on a laptop, and
+     * a phone is slower. A clip filled once pays this for every frame all the same,
+     * because the video still has to be taken apart and put together.
+     */
+    const val FRAME_IO_MS = 400L
 
     /** How long a frame of [method] takes, or null for the methods that do not fill frame by frame. */
     fun perFrame(method: WatermarkMethod): Long? = when (method) {

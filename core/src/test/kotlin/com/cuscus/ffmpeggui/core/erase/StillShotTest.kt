@@ -149,14 +149,21 @@ class ClipFillTest {
         val moving = ClipFill.decide(WatermarkMethod.AI_STILL, still = false, frames = 120)
         assertEquals(FillPath.STILL, still.path)
         assertEquals(FillPath.EVERY_FRAME, moving.path)
-        assertTrue(moving.estimateMillis > still.estimateMillis * 20)
+        // The still path still pays to take the frames out and put them back, so it
+        // grows with the clip; it is many times cheaper, not free.
+        assertTrue(moving.estimateMillis > still.estimateMillis * 6)
     }
 
     @Test
-    fun `the still path is one fill, whatever the clip's length`() {
+    fun `the still path is one fill, and only the frames going out and back grow`() {
         val short = ClipFill.decide(WatermarkMethod.AI_STILL, still = true, frames = 30)
-        val long = ClipFill.decide(WatermarkMethod.AI_STILL, still = true, frames = 3000)
-        assertEquals(short.estimateMillis, long.estimateMillis)
+        val long = ClipFill.decide(WatermarkMethod.AI_STILL, still = true, frames = 3_000)
+        // One model run either way; the difference is the pictures taken out and put back.
+        assertEquals(
+            InpaintTime.FRAME_IO_MS * (3_000 - 30),
+            long.estimateMillis - short.estimateMillis,
+        )
+        assertTrue(long.estimateMillis < long.frames * InpaintTime.FAST_MS_PER_FRAME)
     }
 
     @Test
