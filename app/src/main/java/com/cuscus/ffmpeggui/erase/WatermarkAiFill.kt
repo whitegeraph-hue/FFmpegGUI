@@ -49,6 +49,7 @@ class WatermarkAiFill(
         watermark: Watermark,
         method: WatermarkMethod,
         timeline: Timeline,
+        trimStartMs: Long = 0L,
         onNote: (String) -> Unit = {},
         onProgress: (Float) -> Unit = {},
     ): FillPlan? = withContext(Dispatchers.IO) {
@@ -59,7 +60,7 @@ class WatermarkAiFill(
         val box = watermark.pixels(info.width, info.height) ?: return@withContext null
         // Only the automatic path looks: a model chosen by hand fills every clip the same way.
         val still = if (method == WatermarkMethod.AI_STILL) {
-            stillCheck.still(uri, timeline, box, info.width, info.height)
+            stillCheck.still(uri, timeline, box, info.width, info.height, trimStartMs)
         } else {
             emptyMap()
         }

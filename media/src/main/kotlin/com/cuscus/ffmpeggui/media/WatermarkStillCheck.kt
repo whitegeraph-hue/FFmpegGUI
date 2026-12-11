@@ -8,7 +8,6 @@ import com.cuscus.ffmpeggui.core.engine.ExecutionResult
 import com.cuscus.ffmpeggui.core.engine.FfmpegExecutor
 import com.cuscus.ffmpeggui.core.erase.InpaintArea
 import com.cuscus.ffmpeggui.core.erase.StillShot
-import com.cuscus.ffmpeggui.core.timeline.Clip
 import com.cuscus.ffmpeggui.core.timeline.Timeline
 import java.io.File
 import kotlin.math.roundToInt
@@ -41,13 +40,18 @@ class WatermarkStillCheck(context: Context, private val executor: FfmpegExecutor
         box: InpaintArea.Box,
         frameWidth: Int,
         frameHeight: Int,
+        trimStartMs: Long = 0L,
     ): Map<String, Boolean> {
         val input = ffmpegReadablePath(appContext, Uri.parse(sourceUri)) ?: return emptyMap()
         val work = File(appContext.cacheDir, "wm_still").apply { deleteRecursively(); mkdirs() }
         try {
-            return timeline.clips.filter { it.lengthMs > 0L }.associate { clip ->
-                clip.id to isStill(input, clip, box, frameWidth, frameHeight, work)
-            }
+            // The file looked at is the rendered one, so a clip is found where it sits on the
+            // output's own clock (its place in the sequence, less what the trim took off the front).
+            return timeline.clips.mapIndexedNotNull { index, clip ->
+                if (clip.lengthMs <= 0L) return@mapIndexedNotNull null
+                val at = timeline.startOf(index) - trimStartMs
+                clip.id to isStill(input, at, clip.lengthMs, box, frameWidth, frameHeight, work)
+            }.toMap()
         } finally {
             work.deleteRecursively()
         }
@@ -56,7 +60,8 @@ class WatermarkStillCheck(context: Context, private val executor: FfmpegExecutor
     /** One clip looked at on its own: true only when every frame taken from it agrees. */
     private suspend fun isStill(
         input: String,
-        clip: Clip,
+        clipStartMs: Long,
+        clipLengthMs: Long,
         box: InpaintArea.Box,
         frameWidth: Int,
         frameHeight: Int,
@@ -67,8 +72,8 @@ class WatermarkStillCheck(context: Context, private val executor: FfmpegExecutor
         var height = 0
         for (i in 0 until StillShot.SAMPLES) {
             // Evenly across the clip, never at its very ends (a frame on a cut belongs to neither side).
-            val at = clip.startMs + (clip.lengthMs * (2L * i + 1) / (2 * StillShot.SAMPLES))
-            val picture = File(work, "${clip.id}-$i.png")
+            val at = clipStartMs + (clipLengthMs * (2L * i + 1) / (2 * StillShot.SAMPLES))
+            val picture = File(work, "$clipStartMs-$i.png")
             val command = FfmpegCommand(
                 listOf(
                     "-hide_banner", "-y", "-ss", "%.3f".format(at / 1000.0), "-i", input,
