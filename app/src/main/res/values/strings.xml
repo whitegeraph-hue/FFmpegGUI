@@ -280,6 +280,23 @@
     <string name="details_preview_export">This phone\'s preview cannot show it: it is in the export</string>
     <string name="details_swatch_description">What %1$s does, on a small scene</string>
     <string name="tool_stabilize">Stabilize</string>
+    <!-- Removing a logo: a box over it, filled in from around it or blurred over. -->
+    <string name="tool_watermark">Remove watermark</string>
+    <string name="watermark_title">Take a logo off the video</string>
+    <string name="watermark_empty_hint">Put a box over the logo, then choose how it goes.</string>
+    <string name="watermark_add_box">Put a box over the logo</string>
+    <string name="watermark_how">How it goes</string>
+    <string name="watermark_fill">Fill</string>
+    <string name="watermark_blur">Blur</string>
+    <string name="watermark_strength">Blur strength</string>
+    <string name="watermark_strength_value">%1$d%%</string>
+    <string name="watermark_strength_low">Light</string>
+    <string name="watermark_strength_high">Heavy</string>
+    <string name="watermark_fill_hint">Fill works out what was behind the mark from the picture around it. Best on a plain background: a wall, the sky, a shirt. On a busy one it leaves faint bands.</string>
+    <string name="watermark_blur_hint">Blur covers the box with a blurred copy of itself. Best on a busy background, or when the mark moves.</string>
+    <string name="watermark_drag_hint">Drag the box by its corners or sides to fit the mark. It stays where you leave it.</string>
+    <string name="watermark_expect">The export takes away exactly what the box covers, and nothing else.</string>
+    <string name="watermark_clear">Remove the box</string>
     <string name="stabilize_title">Steady the shaky video</string>
     <string name="stabilize_state_on">Steadied in the export</string>
     <string name="stabilize_state_off">Left as it was filmed</string>

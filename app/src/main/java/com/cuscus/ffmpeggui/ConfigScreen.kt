@@ -1145,6 +1145,8 @@ fun ConfigScreen(
         // A GIF holds no HDR.
         if (gifMode) null else item(EditorTool.HDR, null),
         item(EditorTool.STABILIZE, null),
+        // A box over a logo, taken away in the export.
+        if (gifMode) null else item(EditorTool.WATERMARK, null),
         item(EditorTool.TRANSFORM, null),
         item(EditorTool.SPEED, null),
         item(EditorTool.FADE, null),
@@ -1446,6 +1448,22 @@ fun ConfigScreen(
             onPlacementChange = { placement -> onUpdateEffects(null) { it.copy(placement = placement.takeUnless { p -> p.isNeutral }) } },
                 cropAspect = cropAspect,
                 onCropChange = { crop -> updateScope { it.copy(crop = crop) } },
+                // The watermark box, drawn on the exported frame while its tool is open.
+                watermarkBox = wholeEffects.watermark
+                    ?.takeIf { selectedTool == EditorTool.WATERMARK && !previewFullscreen }
+                    ?.let { CropRect(left = it.left, top = it.top, width = it.width, height = it.height) },
+                onWatermarkChange = { box ->
+                    onUpdateEffects(null) { effects ->
+                        effects.copy(
+                            watermark = effects.watermark?.copy(
+                                left = box.left,
+                                top = box.top,
+                                width = box.width,
+                                height = box.height,
+                            ),
+                        )
+                    }
+                },
                 previewSeek = previewSeek,
                 normalizeAudio = normalizeAudio,
                 normalizationGainDb = normalizationGainDb,
@@ -2088,6 +2106,11 @@ fun ConfigScreen(
                     onSmoothing = onStabilizeSmoothing,
                     // Copying the streams or extracting frames runs no filter to steady it with.
                     available = !useStreamCopy && frameExtractionMode == FrameExtractionMode.DISABLED,
+                    enabled = !isManualMode,
+                )
+                EditorTool.WATERMARK -> WatermarkPanel(
+                    watermark = wholeEffects.watermark,
+                    onChange = { key, change -> onUpdateEffects(key) { it.copy(watermark = change(it.watermark)) } },
                     enabled = !isManualMode,
                 )
                 EditorTool.HDR -> HdrVideoPanel(

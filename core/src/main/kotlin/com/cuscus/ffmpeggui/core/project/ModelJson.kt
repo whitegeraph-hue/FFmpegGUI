@@ -59,6 +59,7 @@ import com.cuscus.ffmpeggui.core.model.TextLook
 import com.cuscus.ffmpeggui.core.model.Transition
 import com.cuscus.ffmpeggui.core.model.TransitionKind
 import com.cuscus.ffmpeggui.core.model.VideoPlacement
+import com.cuscus.ffmpeggui.core.model.Watermark
 import com.cuscus.ffmpeggui.core.timeline.Clip
 import com.cuscus.ffmpeggui.core.timeline.SoundSpan
 import com.cuscus.ffmpeggui.core.timeline.Timeline
@@ -105,6 +106,16 @@ object ModelJson {
         put("transition", e.transition) { t -> jsonObject { put("kind", t.kind); put("durationMs", t.durationMs); put("effect", t.effect); put("size", t.size)
             put("sound", t.sound); put("soundVolume", t.soundVolume); put("music", t.music); put("musicVolume", t.musicVolume) } }
         put("hdrLook", e.hdrLook)
+        put("watermark", e.watermark) { w ->
+            jsonObject {
+                put("left", w.left)
+                put("top", w.top)
+                put("width", w.width)
+                put("height", w.height)
+                put("method", w.method)
+                put("blurStrength", w.blurStrength)
+            }
+        }
         put("placement", e.placement) { p ->
             jsonObject {
                 put("centerX", p.centerX)
@@ -211,6 +222,17 @@ object ModelJson {
                 )
             },
             hdrLook = o.doubleOrNull("hdrLook", d.hdrLook?.toDouble())?.toFloat(),
+            watermark = o.objOrNull("watermark", d.watermark) { w ->
+                val n = Watermark()
+                Watermark(
+                    left = w.float("left", n.left),
+                    top = w.float("top", n.top),
+                    width = w.float("width", n.width),
+                    height = w.float("height", n.height),
+                    method = w.enum("method", n.method),
+                    blurStrength = w.float("blurStrength", n.blurStrength),
+                )
+            },
             placement = o.objOrNull("placement", d.placement) { p ->
                 val n = VideoPlacement()
                 VideoPlacement(
