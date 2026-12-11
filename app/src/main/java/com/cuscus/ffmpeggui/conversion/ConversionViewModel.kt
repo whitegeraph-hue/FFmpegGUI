@@ -2365,25 +2365,6 @@ class ConversionViewModel(
      */
     private fun dubLines(settings: ConversionSettings): List<DubTiming.Line> {
         val footage = settings.footage()
-        // An AI fill either keeps the format it was asked for or stops before anything is
-        // rendered: a file that comes back in another format is a wrong result, not a rough edge.
-        val wantedMethod = settings.wholeEffects.watermark?.method
-        val wantsAi = wantedMethod == WatermarkMethod.AI_STILL ||
-            wantedMethod == WatermarkMethod.AI_FAST ||
-            wantedMethod == WatermarkMethod.AI_BEST
-        if (wantsAi) {
-            val problem = when {
-                format.isImage -> messages.watermarkFillPicture()
-                !FillSupport.keepsFormat(format.extension) -> messages.watermarkFillFormat(format.extension)
-                watermarkFill == null -> messages.watermarkFillFailed()
-                else -> null
-            }
-            if (problem != null) {
-                _conversionState.value = ConversionState.Error(problem, logs.snapshot())
-                exportNotifier.finished(ExportResult.Failed)
-                return
-            }
-        }
         val request = settings.toRequest(_selectedFormat.value ?: OutputFormat.MP4, _inputFileName.value, footage)
         val speed = settings.wholeEffects.effectiveSpeed.takeIf { it > 0f } ?: 1f
         val timeline: List<Triple<Long, Long, String>> = if (settings.subtitleUri != null) {
@@ -3253,6 +3234,25 @@ class ConversionViewModel(
             else -> marked
         }
         val footage = settings.footage()
+        // An AI fill either keeps the format it was asked for or stops before anything is
+        // rendered: a file that comes back in another format is a wrong result, not a rough edge.
+        val wantedMethod = settings.wholeEffects.watermark?.method
+        val wantsAi = wantedMethod == WatermarkMethod.AI_STILL ||
+            wantedMethod == WatermarkMethod.AI_FAST ||
+            wantedMethod == WatermarkMethod.AI_BEST
+        if (wantsAi) {
+            val problem = when {
+                format.isImage -> messages.watermarkFillPicture()
+                !FillSupport.keepsFormat(format.extension) -> messages.watermarkFillFormat(format.extension)
+                watermarkFill == null -> messages.watermarkFillFailed()
+                else -> null
+            }
+            if (problem != null) {
+                _conversionState.value = ConversionState.Error(problem, logs.snapshot())
+                exportNotifier.finished(ExportResult.Failed)
+                return
+            }
+        }
         val job = ConversionJob(
             request = settings.toRequest(format, inputName, footage).withEncoders(hardwareEncoder(), cpuSpeed()),
             sources = settings.toSources(footage, format, drawing),
