@@ -291,6 +291,12 @@
     <string name="watermark_fill_hint">Fill works out what was behind the mark from the picture around it. Best on a plain background: a wall, the sky, a shirt. On a busy one it leaves faint bands.</string>
     <string name="watermark_blur_hint">Blur covers the box with a blurred copy of itself. Best on a busy background, or when the mark moves.</string>
     <string name="watermark_drag_hint">Drag the box by its corners or sides to fit the mark. It stays where you leave it.</string>
+    <string name="watermark_ai_still">AI fill</string>
+    <string name="watermark_ai_fast">MI-GAN</string>
+    <string name="watermark_ai_best">LaMa</string>
+    <string name="watermark_ai_still_hint">A model fills the box in, and each clip is checked first. A locked-off shot is filled once and that one fill is used for the whole clip, the closest to the logo never being there. A clip that moves falls back to MI-GAN on every frame, and the app says which one each clip took.</string>
+    <string name="watermark_ai_fast_hint">MI-GAN fills every frame. About 5 minutes for each 10 seconds of video on a phone. The practical one.</string>
+    <string name="watermark_ai_best_hint">LaMa fills every frame. Better on a busy background, and slow: about 30 minutes for each 10 seconds of video, so keep it to short clips.</string>
     <string name="watermark_expect">The export takes away exactly what the box covers, and nothing else.</string>
     <string name="watermark_clear">Remove the box</string>
     <string name="stabilize_title">Steady the shaky video</string>

@@ -182,6 +182,81 @@ class EraseEngine(
         }
     }
 
+    /**
+     * [picture] with [box] filled in by [variant]'s model, as a new picture.
+     *
+     * The same geometry and the same fade the magic eraser uses, so a frame of
+     * a video is filled exactly as a still would be; nothing is written to disk
+     * and the picture's own pixels are left alone. The disclosure the EU AI Act
+     * asks for goes on the video's own file, not on every frame of it.
+     */
+    suspend fun fillFrame(
+        variant: EraseVariant,
+        picture: Bitmap,
+        box: InpaintArea.Box,
+    ): Bitmap = withContext(Dispatchers.Default) {
+        val width = picture.width
+        val height = picture.height
+        val side = max(width, height)
+        val growBy = max(2, side / GROW_PARTS)
+        val erasedBox = InpaintArea.Box(
+            max(0, box.left - growBy),
+            max(0, box.top - growBy),
+            min(width, box.right + growBy),
+            min(height, box.bottom + growBy),
+        )
+        val crop = InpaintArea.crop(erasedBox, width, height)
+        val cw = crop.width
+        val ch = crop.height
+        val local = BooleanArray(cw * ch)
+        for (y in 0 until ch) for (x in 0 until cw) {
+            local[y * cw + x] = crop.left + x >= erasedBox.left && crop.left + x < erasedBox.right &&
+                crop.top + y >= erasedBox.top && crop.top + y < erasedBox.bottom
+        }
+        val erased = InpaintArea.grow(local, cw, ch, growBy)
+        val n = InpaintArea.SIDE
+        val cropped = Bitmap.createBitmap(picture, crop.left, crop.top, cw, ch)
+        val square = Bitmap.createScaledBitmap(cropped, n, n, true)
+        if (cropped !== picture && cropped !== square) cropped.recycle()
+        val squarePixels = IntArray(n * n).also { square.getPixels(it, 0, n, 0, 0, n, n) }
+        if (square !== picture) square.recycle()
+        val squareMask = BooleanArray(n * n) { i -> erased[(i / n) * ch / n * cw + (i % n) * cw / n] }
+        val filled = slot.run {
+            try {
+                run(use(variant), squarePixels, squareMask)
+            } catch (e: OutOfMemoryError) {
+                throw NotEnoughMemory()
+            }
+        }
+        val made = Bitmap.createBitmap(filled, n, n, Bitmap.Config.ARGB_8888)
+        val back = Bitmap.createScaledBitmap(made, cw, ch, true)
+        if (back !== made) made.recycle()
+        val feather = max(1, side / FEATHER_PARTS)
+        val inside = InpaintArea.bounds(erased, cw, ch)
+        if (inside == null) {
+            back.recycle()
+            return@withContext picture.copy(Bitmap.Config.ARGB_8888, true)
+        }
+        val reach = FADE_REACH * feather
+        val bx = max(0, inside.left - reach)
+        val by = max(0, inside.top - reach)
+        val bw = min(cw, inside.right + reach) - bx
+        val bh = min(ch, inside.bottom + reach) - by
+        val part = BooleanArray(bw * bh) { i -> erased[(by + i / bw) * cw + bx + i % bw] }
+        val weights = InpaintArea.weights(part, bw, bh, feather)
+        val out = picture.copy(Bitmap.Config.ARGB_8888, true)
+        val pictureRow = IntArray(bw)
+        val madeRow = IntArray(bw)
+        for (y in 0 until bh) {
+            out.getPixels(pictureRow, 0, bw, crop.left + bx, crop.top + by + y, bw, 1)
+            back.getPixels(madeRow, 0, bw, bx, by + y, bw, 1)
+            InpaintArea.blend(pictureRow, madeRow, weights, y * bw)
+            out.setPixels(pictureRow, 0, bw, crop.left + bx, crop.top + by + y, bw, 1)
+        }
+        back.recycle()
+        out
+    }
+
     /** Frees the model's memory now. */
     fun unload() = slot.unload()
 
@@ -261,8 +336,11 @@ class EraseEngine(
         }
     }
 
-    private fun use(): Loaded {
-        val (variant, store) = active()
+    private fun use(): Loaded = use(active().first)
+
+    /** [variant]'s model, loaded (or kept from before when it is the same one). */
+    private fun use(variant: EraseVariant): Loaded {
+        val store = active().second
         loaded?.let { if (it.variant == variant) return it }
         release()
         val file = store.file(SpeechModel.Role.ENCODER)

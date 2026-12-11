@@ -81,9 +81,9 @@ class WatermarkFillTest {
 
     @Test
     fun `the frames are taken out and put back at the same rate`() {
-        val extract = WatermarkFill.extract("/in.mp4", 30.0)
-        assertEquals(WatermarkFill.FRAME_PATTERN, extract.arguments.last())
-        val encode = WatermarkFill.encode("/in.mp4", 30.0, "/out.mp4")
+        val extract = WatermarkFill.extract("/in.mp4", "/work/frames")
+        assertEquals("/work/frames/%06d.png", extract.arguments.last())
+        val encode = WatermarkFill.encode("/in.mp4", "/work/frames", 30.0, "/out.mp4")
         assertTrue(encode.arguments.contains("30.000000"))
         assertEquals("/out.mp4", encode.arguments.last())
         // The sound is taken from the original, never from the pictures.

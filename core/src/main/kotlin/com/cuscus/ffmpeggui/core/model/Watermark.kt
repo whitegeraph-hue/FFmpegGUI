@@ -1,5 +1,8 @@
 package com.cuscus.ffmpeggui.core.model
 
+import com.cuscus.ffmpeggui.core.command.boxIn
+import com.cuscus.ffmpeggui.core.erase.InpaintArea
+
 /**
  * How what the box covers is taken away.
  */
@@ -74,6 +77,16 @@ data class Watermark(
             top = top.coerceIn(0f, 1f - h),
             blurStrength = blurStrength.coerceIn(0f, 1f),
         )
+    }
+
+    /**
+     * The box in the pixels of a [frameWidth] x [frameHeight] frame, as the AI
+     * fills work on it: the same box the filters use, so switching from Fill to
+     * an AI fill does not move it. Null when the frame is too small to hold one.
+     */
+    fun pixels(frameWidth: Int, frameHeight: Int): InpaintArea.Box? {
+        val box = boxIn(frameWidth, frameHeight) ?: return null
+        return InpaintArea.Box(box.x, box.y, box.x + box.width, box.y + box.height)
     }
 
     companion object {

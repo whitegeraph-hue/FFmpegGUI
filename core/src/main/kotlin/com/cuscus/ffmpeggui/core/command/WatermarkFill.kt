@@ -13,25 +13,27 @@ import com.cuscus.ffmpeggui.core.erase.InpaintArea
  */
 object WatermarkFill {
 
-    /** Where the pictures of the frames are written, under the job's own folder. */
+    /** The folder the pictures of the frames are written to, under the job's own folder. */
     const val FRAMES = "frames"
-    const val FRAME_PATTERN = "$FRAMES/%06d.png"
 
-    /** The frames of [input] as numbered PNGs, every frame kept ([vsync] 0: no frame dropped or repeated). */
-    fun extract(input: String, fps: Double): FfmpegCommand = FfmpegCommand(
+    /** The pictures of the frames in [frameDir], numbered from one. */
+    fun framePattern(frameDir: String): String = "$frameDir/%06d.png"
+
+    /** The frames of [input] as numbered PNGs in [frameDir], every frame kept ([vsync] 0: none dropped or repeated). */
+    fun extract(input: String, frameDir: String): FfmpegCommand = FfmpegCommand(
         listOf(
             "-hide_banner", "-y", "-i", input,
             "-vsync", "0", "-start_number", "1",
             "-qscale:v", "1",
-            FRAME_PATTERN,
+            framePattern(frameDir),
         ),
     )
 
-    /** The filled pictures written back as a video, with [input]'s sound kept as it was. */
-    fun encode(input: String, fps: Double, output: String): FfmpegCommand = FfmpegCommand(
+    /** The filled pictures in [frameDir] written back as a video, with [input]'s sound kept as it was. */
+    fun encode(input: String, frameDir: String, fps: Double, output: String): FfmpegCommand = FfmpegCommand(
         listOf(
             "-hide_banner", "-y",
-            "-framerate", fmt("%.6f", fps), "-start_number", "1", "-i", FRAME_PATTERN,
+            "-framerate", fmt("%.6f", fps), "-start_number", "1", "-i", framePattern(frameDir),
             "-i", input,
             "-map", "0:v:0", "-map", "1:a?",
             "-c:v", "libx264", "-crf", "17", "-preset", "veryfast", "-pix_fmt", "yuv420p",
