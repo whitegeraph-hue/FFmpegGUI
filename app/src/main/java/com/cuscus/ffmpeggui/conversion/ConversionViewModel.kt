@@ -3246,14 +3246,6 @@ class ConversionViewModel(
             // The model is a file the user imports: without it nothing can be filled, and that
             // is said before the render rather than after it.
             val variant = if (wantedMethod == WatermarkMethod.AI_BEST) EraseVariant.PRECISE else EraseVariant.FAST
-            // The model ships in the app and lands on the first run: an export started in the
-            // first seconds of a fresh install waits for it instead of saying it is missing.
-            if (smart?.eraseInstalled(variant) != true) {
-                smart?.installBundledErase()
-                withTimeoutOrNull(30_000L) {
-                    while (smart?.eraseInstalled(variant) != true) delay(250L)
-                }
-            }
             val modelReady = smart?.eraseInstalled(variant) == true
             val problem = when {
                 format.isImage -> messages.watermarkFillPicture()

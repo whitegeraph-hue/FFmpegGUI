@@ -18,8 +18,6 @@ class FfmpegGuiApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // The magic eraser's model comes in the app: put it in place, once, without a picker.
-        container.smartFeatures.installBundledErase()
         registerActivityLifecycleCallbacks(
             object : ActivityLifecycleCallbacks {
                 override fun onActivityStarted(activity: Activity) {

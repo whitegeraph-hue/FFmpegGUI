@@ -232,6 +232,8 @@ class EraseFeatureUi(
     /** False while a picture is being erased (the model is in use). */
     val idle: Boolean,
     val onImport: (EraseVariant, Uri) -> Unit,
+    /** Fetches [EraseVariant]'s model in the app, from where it is published. */
+    val onDownload: (EraseVariant) -> Unit,
     val onStopImport: (EraseVariant) -> Unit,
     val onVerify: (EraseVariant) -> Unit,
     val onDelete: (EraseVariant) -> Unit,
@@ -795,6 +797,7 @@ internal fun EraseSettingsSection(erase: EraseFeatureUi) {
         loaded = erase.loaded,
         idle = erase.idle,
         onImport = { uris -> uris.firstOrNull()?.let { erase.onImport(variant, it) } },
+        onDownload = { erase.onDownload(variant) },
         onStopImport = { erase.onStopImport(variant) },
         onVerify = { erase.onVerify(variant) },
         onDelete = { erase.onDelete(variant) },
@@ -900,6 +903,8 @@ internal fun ModelCard(
     loaded: Boolean,
     idle: Boolean,
     onImport: (List<Uri>) -> Unit,
+    /** Fetches the model in the app (progress and hash check shown here); null keeps the link. */
+    onDownload: (() -> Unit)? = null,
     onStopImport: () -> Unit,
     onVerify: () -> Unit,
     onDelete: () -> Unit,
@@ -966,8 +971,11 @@ internal fun ModelCard(
                 Text(spec.title, style = SettingsRowTitle, color = scheme.onSurface)
                 Text(
                     text = when {
-                        importing != null ->
-                            if (importing.phase == SpeechModelStore.Phase.CHECKING) stringResource(R.string.smart_model_checking) else spec.importing
+                        importing != null -> when (importing.phase) {
+                            SpeechModelStore.Phase.DOWNLOADING -> stringResource(R.string.smart_model_downloading)
+                            SpeechModelStore.Phase.CHECKING -> stringResource(R.string.smart_model_checking)
+                            SpeechModelStore.Phase.READING -> spec.importing
+                        }
                         ready != null -> stringResource(R.string.smart_model_ready, Formatter.formatShortFileSize(context, ready.bytes))
                         failed != null -> when (failed.problem) {
                             SpeechModelStore.Problem.NOT_THE_MODEL -> spec.notTheModel
@@ -975,6 +983,7 @@ internal fun ModelCard(
                             SpeechModelStore.Problem.HASH_MISMATCH -> stringResource(R.string.smart_problem_hash)
                             SpeechModelStore.Problem.UNREADABLE -> stringResource(R.string.smart_problem_unreadable)
                             SpeechModelStore.Problem.NO_SPACE -> stringResource(R.string.smart_problem_space)
+                            SpeechModelStore.Problem.DOWNLOAD_FAILED -> stringResource(R.string.smart_problem_download)
                         }
                         else -> stringResource(R.string.smart_model_missing)
                     },
@@ -1040,15 +1049,23 @@ internal fun ModelCard(
                         FilledTonalButton(
                             onClick = {
                                 haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                openLink(context, url)
+                                if (onDownload != null) onDownload() else openLink(context, url)
                             },
+                            enabled = idle,
                             shapes = ButtonDefaults.shapes(),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                if (spec.downloads.size == 1) stringResource(R.string.smart_download) else file,
+                                when {
+                                    onDownload != null -> stringResource(
+                                        R.string.smart_download_now,
+                                        Formatter.formatShortFileSize(context, spec.installedBytes),
+                                    )
+                                    spec.downloads.size == 1 -> stringResource(R.string.smart_download)
+                                    else -> file
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

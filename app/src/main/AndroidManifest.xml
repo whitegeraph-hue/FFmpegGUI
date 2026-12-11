@@ -12,6 +12,8 @@
         the merged manifest should a library ever declare them, and the Gradle task
         verify<Variant>NoNetworkPermissions fails the build if one comes back.
     -->
+    <!-- The only network use the app makes: fetching a model the user asks for, in Settings. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:node="remove" />
