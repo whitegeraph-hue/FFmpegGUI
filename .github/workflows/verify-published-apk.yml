@@ -23,7 +23,7 @@ jobs:
       - name: Check out the shipped commit
         uses: actions/checkout@v4
         with:
-          ref: 8f94ad994d164dfd5434e51f6fb1284bdf4ec570
+          ref: fdf51320bd4239e19a804c35f3856d53df0a5163
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
