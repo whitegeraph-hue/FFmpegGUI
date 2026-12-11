@@ -97,4 +97,24 @@ class WatermarkFillTest {
         assertTrue(crop.right >= 1200 || crop.right == 1280)
         assertTrue(maxOf(crop.width, crop.height) >= InpaintArea.SIDE)
     }
+
+    @Test
+    fun `the patch is the model's square around the box, not the whole frame`() {
+        val command = WatermarkFill.extractPatch("/in.mp4", "/work/frames", InpaintArea.Box(500, 40, 900, 120))
+        val filter = command.arguments[command.arguments.indexOf("-vf") + 1]
+        assertTrue(filter.startsWith("crop=400:80:500:40,"))
+        assertTrue(filter.contains("scale=512:512"))
+        assertTrue(command.arguments.contains("/work/frames/%06d.png"))
+    }
+
+    @Test
+    fun `the patches go back over the frame at the box, and the sound is kept`() {
+        val command = WatermarkFill.encodePatches(
+            "/in.mp4", "/work/frames", 30.0, InpaintArea.Box(500, 40, 900, 120), "/out.mp4",
+        )
+        val graph = command.arguments[command.arguments.indexOf("-filter_complex") + 1]
+        assertTrue(graph.contains("scale=400:80"))
+        assertTrue(graph.contains("overlay=x=500:y=40"))
+        assertTrue(command.arguments.contains("1:a?"))
+    }
 }

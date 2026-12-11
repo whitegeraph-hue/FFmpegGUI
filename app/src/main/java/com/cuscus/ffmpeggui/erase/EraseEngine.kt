@@ -73,7 +73,12 @@ class EraseEngine(
     private val _inMemory = MutableStateFlow(false)
     val inMemory: StateFlow<Boolean> = _inMemory.asStateFlow()
 
-    val threads: Int = (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 4)
+    /**
+     * The processors the model may use: every one but one, up to six. Leaving two
+     * idle cost about a fifth of the model's speed on a phone with eight; the
+     * frame's own reading and writing happens between frames, not during them.
+     */
+    val threads: Int = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
 
     /** The picture at [uri] with what [maskPath] marks (its alpha above half) filled in: a new PNG. */
     suspend fun erase(uri: Uri, maskPath: String): File = withContext(Dispatchers.Default) {
@@ -256,6 +261,94 @@ class EraseEngine(
         back.recycle()
         out
     }
+
+    /**
+     * The 512 square the model sees for a job's [box], worked out once for the
+     * whole job: where the square sits in the frame, which of its pixels are
+     * erased, and how much of the model's picture each of them takes. A frame of
+     * a video then costs one model run and nothing else that scales.
+     */
+    class Patch internal constructor(
+        /** Where the patch sits in the frame, in the frame's own pixels. */
+        val crop: InpaintArea.Box,
+        internal val hole: BooleanArray,
+        internal val left: Int,
+        internal val top: Int,
+        internal val width: Int,
+        internal val height: Int,
+        internal val weights: FloatArray,
+    )
+
+    /** The patch [box] needs in a [width] x [height] frame: the same square and the same fade a still would get. */
+    fun patchFor(box: InpaintArea.Box, width: Int, height: Int): Patch {
+        val side = max(width, height)
+        val growBy = max(2, side / GROW_PARTS)
+        val erasedBox = InpaintArea.Box(
+            max(0, box.left - growBy),
+            max(0, box.top - growBy),
+            min(width, box.right + growBy),
+            min(height, box.bottom + growBy),
+        )
+        val crop = InpaintArea.crop(erasedBox, width, height)
+        val n = InpaintArea.SIDE
+        // The crop is squeezed to the square, so a pixel of the square covers a
+        // block of the frame: what is erased is read at that step.
+        val local = BooleanArray(n * n)
+        for (y in 0 until n) {
+            val fy = crop.top + (y * crop.height) / n
+            for (x in 0 until n) {
+                val fx = crop.left + (x * crop.width) / n
+                local[y * n + x] = fx >= erasedBox.left && fx < erasedBox.right &&
+                    fy >= erasedBox.top && fy < erasedBox.bottom
+            }
+        }
+        val longest = max(crop.width, crop.height)
+        val hole = InpaintArea.grow(local, n, n, max(1, (growBy * n) / longest))
+        val feather = max(1, (max(1, side / FEATHER_PARTS) * n) / longest)
+        val inside = InpaintArea.bounds(hole, n, n) ?: InpaintArea.Box(0, 0, n, n)
+        val reach = FADE_REACH * feather
+        val bx = max(0, inside.left - reach)
+        val by = max(0, inside.top - reach)
+        val bw = min(n, inside.right + reach) - bx
+        val bh = min(n, inside.bottom + reach) - by
+        val part = BooleanArray(bw * bh) { i -> hole[(by + i / bw) * n + bx + i % bw] }
+        return Patch(crop, hole, bx, by, bw, bh, InpaintArea.weights(part, bw, bh, feather))
+    }
+
+    /**
+     * [patch] (the model's square, cut out of the frame) with its erased part
+     * filled in, changed where it stands: the same fill a still gets, on a
+     * picture a fifth of the size, so a whole frame is never read or written.
+     */
+    suspend fun fillPatch(variant: EraseVariant, patch: Bitmap, plan: Patch): Bitmap =
+        withContext(Dispatchers.Default) {
+            val n = InpaintArea.SIDE
+            if (patch.width != n || patch.height != n) throw Unreadable()
+            val pixels = IntArray(n * n)
+            patch.getPixels(pixels, 0, n, 0, 0, n, n)
+            val filled = slot.run {
+                try {
+                    run(use(variant), pixels, plan.hole)
+                } catch (e: OutOfMemoryError) {
+                    throw NotEnoughMemory()
+                }
+            }
+            // Only where the fade can reach is weighed: the rest of the patch is
+            // already what the frame has.
+            val row = IntArray(plan.width)
+            val made = IntArray(plan.width)
+            for (y in 0 until plan.height) {
+                val at = (plan.top + y) * n + plan.left
+                for (x in 0 until plan.width) {
+                    row[x] = pixels[at + x]
+                    made[x] = filled[at + x]
+                }
+                InpaintArea.blend(row, made, plan.weights, y * plan.width)
+                for (x in 0 until plan.width) pixels[at + x] = row[x]
+            }
+            patch.setPixels(pixels, 0, n, 0, 0, n, n)
+            patch
+        }
 
     /** Frees the model's memory now. */
     fun unload() = slot.unload()

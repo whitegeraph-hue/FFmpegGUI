@@ -60,7 +60,7 @@ class WatermarkAiFill(
         whole: Effects = Effects(),
         trimStartMs: Long = 0L,
         onNote: (String) -> Unit = {},
-        onProgress: (Float) -> Unit = {},
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): Filled? = withContext(Dispatchers.IO) {
         val file = File(path)
         val uri = Uri.fromFile(file).toString()
@@ -82,15 +82,17 @@ class WatermarkAiFill(
         val variant = if (method == WatermarkMethod.AI_BEST) EraseVariant.PRECISE else EraseVariant.FAST
         val filled = File(file.parentFile, "${file.nameWithoutExtension}-filled.${file.extension}")
         filled.delete()
+        // The square the model sees, worked out once: every frame is that patch,
+        // not the whole frame, so only what can change is written and read.
+        val patch = eraser.patchFor(box, info.width, info.height)
         val result = frameFill.fill(
             sourceUri = uri,
             output = filled,
             fps = fps,
             plan = plan,
-            onProgress = { done, total, _ ->
-                onProgress(if (total > 0) done.toFloat() / total else 0f)
-            },
-        ) { picture -> eraser.fillFrame(variant, picture, box) }
+            crop = patch.crop,
+            onProgress = { done, total, _ -> onProgress(done, total) },
+        ) { picture -> eraser.fillPatch(variant, picture, patch) }
         if (result !is ExecutionResult.Success) {
             filled.delete()
             throw NotFilled()
