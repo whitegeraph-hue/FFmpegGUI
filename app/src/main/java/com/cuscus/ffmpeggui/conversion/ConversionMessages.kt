@@ -29,6 +29,9 @@ class ConversionMessages(private val resources: Resources) {
         FailureReason.STORAGE_FULL -> resources.getString(R.string.error_storage_full)
         FailureReason.AI_MARKS_NO_PLACE -> resources.getString(R.string.error_ai_marks_no_place, failure.detail)
         FailureReason.AI_MARKS_FAILED -> resources.getString(R.string.error_ai_marks_failed)
+        FailureReason.AI_MODEL_MISSING -> resources.getString(R.string.error_ai_model_missing)
+        FailureReason.AI_NOT_ENOUGH_MEMORY -> resources.getString(R.string.error_ai_not_enough_memory)
+        FailureReason.AI_FILL_FAILED -> resources.getString(R.string.error_ai_fill_failed, failure.detail)
     }
 
     /** Said in the export's log while a model fills the watermark box in. */
@@ -44,6 +47,9 @@ class ConversionMessages(private val resources: Resources) {
     /** The export stops: an AI fill was asked for a format whose picture it cannot write back. */
     fun watermarkFillFormat(extension: String): String =
         resources.getString(R.string.watermark_fill_format, extension.uppercase())
+
+    /** The export stops before it starts: the AI fill's model is not on the phone. */
+    fun watermarkFillModelMissing(): String = resources.getString(R.string.error_ai_model_missing)
 
     /** The export stops: an AI fill was asked for a single picture, which the magic eraser fills. */
     fun watermarkFillPicture(): String = resources.getString(R.string.watermark_fill_picture)
