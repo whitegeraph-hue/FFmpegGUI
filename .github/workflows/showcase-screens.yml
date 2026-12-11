@@ -1,0 +1,99 @@
+# Four pictures of the app for a person to look at, taken from the code that
+# shipped as v0.4-alpha-android (8f94ad9): the editor, the Remove watermark tool
+# with a box placed, the timeline with several clips and a cut, and the export
+# sheet. Not a test of anything: the shots are the artefact, so nothing here
+# asserts what they look like.
+#
+# Only this workflow and the screenshot test differ from the shipped commit; the
+# first step fails the run if anything else does.
+name: Showcase screens 0.5
+
+on:
+  push:
+    branches:
+      - showcase-screens-0.5
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  screens:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The shipped commit has to be in the clone to compare against.
+          fetch-depth: 0
+
+      - name: The app is the shipped commit
+        run: |
+          echo "HEAD $(git rev-parse HEAD)"
+          SHIPPED=fdf51320bd4239e19a804c35f3856d53df0a5163
+          git diff --name-status "$SHIPPED" HEAD
+          changed=$(git diff --name-only "$SHIPPED" HEAD | grep -v -E '^(app/src/androidTest/|\.github/workflows/showcase-screens\.yml$)' || true)
+          if [ -n "$changed" ]; then
+            echo "::error::app source differs from the shipped commit:"
+            echo "$changed"
+            exit 1
+          fi
+          echo "only the screenshot test and this workflow differ from the shipped commit"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install the Android SDK packages
+        run: |
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SM" ] || SM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$SM" --sdk_root="$ANDROID_HOME" --licenses > /dev/null
+          "$SM" --sdk_root="$ANDROID_HOME" "platforms;android-37.1" "build-tools;37.0.0"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Fetch the pinned FFmpeg runtime
+        run: bash scripts/fetch-ffmpeg-kit-next.sh
+
+      - name: Build the app and the on-device tests
+        run: |
+          # pipefail: a build that fails behind the tee must fail the step.
+          set -o pipefail
+          # The plugin portal drops out now and then; one retry turns that into a delay.
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace 2>&1 | tee build.log \
+            || { sleep 30; ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace 2>&1 | tee -a build.log; }
+
+      - name: Keep the build log when it fails
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: showcase-build-log
+          path: build.log
+          retention-days: 5
+          if-no-files-found: ignore
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Take the four screens
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          disable-linux-hw-accel: false
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cuscus.ffmpeggui.ShowcaseScreensTest --stacktrace; rc=$?; mkdir -p ci-shots; adb pull /sdcard/ci-shots/ ci-shots/ || echo "no screenshots pulled"; cp -r app/build/outputs/androidTest-results ci-shots/test-results; exit $rc
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: showcase-screens-0.5
+          path: ci-shots/
+          retention-days: 5
+          if-no-files-found: ignore
