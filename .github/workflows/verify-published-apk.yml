@@ -23,7 +23,7 @@ jobs:
       - name: Check out the shipped commit
         uses: actions/checkout@v4
         with:
-          ref: a2b88648d0333e3f4dc199b190dfbbcca8637016
+          ref: 59ae50c17125eca8c39d9a3603c447e02fd6d679
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -63,6 +63,10 @@ jobs:
           "$BT/apksigner" verify "$RUNNER_TEMP/release-under-test.apk"
           ls -l "$RUNNER_TEMP/release-under-test.apk"
 
+      - name: Check the app carries the model
+        run: |
+          unzip -l "$RUNNER_TEMP/release-under-test.apk" | grep -i "erase/migan" || (echo "::error::the APK has no bundled MI-GAN asset"; exit 1)
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -78,12 +82,26 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-linux-hw-accel: false
-          script: adb install -r "$RUNNER_TEMP/release-under-test.apk" && sleep 5 && adb shell am start -W -n com.cuscus.ffmpeggui/.MainActivity && sleep 15 && echo "PID=$(adb shell pidof com.cuscus.ffmpeggui)" && adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | head -3 && adb exec-out screencap -p > "$RUNNER_TEMP/opened.png"
+          script: |
+            adb install -r "$RUNNER_TEMP/release-under-test.apk"
+            sleep 5
+            adb shell am start -W -n com.cuscus.ffmpeggui/.MainActivity
+            sleep 25
+            echo "PID=$(adb shell pidof com.cuscus.ffmpeggui)"
+            adb exec-out screencap -p > "$RUNNER_TEMP/opened.png"
+            adb root || true
+            sleep 5
+            { adb shell ls -l /data/data/com.cuscus.ffmpeggui/files/erase/migan/; \
+              adb shell sha256sum /data/data/com.cuscus.ffmpeggui/files/erase/migan/migan_pipeline_v2.onnx; } 2>&1 | tee "$RUNNER_TEMP/model-files.txt" || true
+            adb logcat -d -t 600 > "$RUNNER_TEMP/logcat.txt" || true
 
       - name: Keep the screenshot
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: release-open
-          path: ${{ runner.temp }}/opened.png
+          path: |
+            ${{ runner.temp }}/opened.png
+            ${{ runner.temp }}/model-files.txt
+            ${{ runner.temp }}/logcat.txt
           if-no-files-found: ignore
