@@ -180,11 +180,6 @@ class SmartFeatures(
         .flatMapLatest { eraseStores.getValue(it).state }
         .stateIn(scope, SharingStarted.Eagerly, eraseStores.getValue(_eraseVariant.value).state.value)
 
-    /** Puts the eraser's bundled model in place the first time the app runs (see EraseModel). */
-    fun installBundledErase() {
-        eraseStores.getValue(EraseVariant.FAST).installBundled()
-    }
-
     /** Fills in what is painted over a picture. */
     val eraser = EraseEngine(context, marker) { _eraseVariant.value to eraseStores.getValue(_eraseVariant.value) }
 

@@ -1855,6 +1855,9 @@
     <string name="smart_fast_kernels_text">ONNX Runtime\'s XNNPACK kernels run the models in floating point quicker on many ARM processors (the voices, the cut-out, the translation); the quantised parts stay on the plain ones. Where they cannot run, the plain ones are used. The phone\'s GPU and NPU cannot be used: ONNX Runtime has no GPU provider on Android, and NNAPI takes only fixed shapes. Turn off if a model gives wrong results or is slower: the speed test of the subtitles tells.</string>
     <string name="smart_intro_text">Models that run on this phone, each downloaded once with your browser.</string>
     <string name="smart_model_missing">Not on this phone yet. Two steps:</string>
+    <string name="smart_download_now">Download now (%1$s)</string>
+    <string name="smart_model_downloading">Downloading the model, checking it as it arrives\u2026</string>
+    <string name="smart_problem_download">The download did not finish, so nothing was installed. Nothing on the phone was changed.</string>
     <string name="smart_model_importing">Unpacking and checking the model\u2026</string>
     <string name="smart_model_checking">Checking every file again\u2026</string>
     <string name="smart_model_ready">Ready, %1$s on this phone. Every file matches its checksum.</string>

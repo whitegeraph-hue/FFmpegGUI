@@ -497,9 +497,11 @@ rembg takes them, as covered by the repository's.
   (https://github.com/Picsart-AI-Research/MI-GAN); its ONNX pipeline is its
   author's, on Hugging Face (andraniksargsyan/migan):
   `migan_pipeline_v2.onnx` `6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b`.
-  It ships inside the app (`app/src/main/assets/erase/`, 28 MB) and is put in
-  place on first run: the AI fill of a watermark works with nothing to import.
-  LaMa stays a file the user imports (208 MB), as before.
+  It is fetched in the app from that page when the user asks for it in the
+  settings (Settings > Smart features > Magic eraser), hashed as it arrives and
+  checked against the pin above before it counts as installed; a file can still
+  be imported by hand instead. The app's only network use is that download.
+  LaMa is imported by hand (208 MB), as before.
 - **LaMa** ("big-lama"), by Samsung AI Center, Apache 2.0
   (https://github.com/advimman/lama), as converted to ONNX by Carve
   (huggingface.co/Carve/LaMa-ONNX). Not published with a hash: the app takes

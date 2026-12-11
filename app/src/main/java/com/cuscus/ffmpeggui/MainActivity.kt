@@ -1463,6 +1463,7 @@ class MainActivity : ComponentActivity() {
                                             loaded = eraseLoaded,
                                             idle = eraseStatus !is com.cuscus.ffmpeggui.conversion.EraseStatus.Working,
                                             onImport = { variant, uri -> smart.eraseStores.getValue(variant).import(listOf(uri)) },
+                                            onDownload = { variant -> smart.eraseStores.getValue(variant).download() },
                                             onStopImport = { variant -> smart.eraseStores.getValue(variant).stop() },
                                             onVerify = { variant -> smart.eraseStores.getValue(variant).verify() },
                                             onDelete = smart::deleteEraseModel,

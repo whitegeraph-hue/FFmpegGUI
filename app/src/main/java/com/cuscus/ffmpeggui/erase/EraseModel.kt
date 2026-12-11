@@ -40,8 +40,6 @@ object EraseModel {
         sha256 = "6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b",
         bytes = 28_079_181L,
         role = SpeechModel.Role.ENCODER,
-        // Carried in the app: installed on first run, nothing to fetch, nothing to import.
-        asset = "erase/migan_pipeline_v2.onnx",
     )
 
     val LAMA_FILE = SpeechModel.ModelFile(
