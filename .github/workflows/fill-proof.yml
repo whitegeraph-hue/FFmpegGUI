@@ -20,7 +20,7 @@ jobs:
       - name: Check out the build under test
         uses: actions/checkout@v4
         with:
-          ref: 49fbc18772142daa3673f6ff81491c3bd213abeb
+          ref: b996f18ab37f64e359b3bf1eaae73287bc516df6
           fetch-depth: 0
 
       - name: Set up JDK 17
