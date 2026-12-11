@@ -3289,7 +3289,7 @@ class ConversionViewModel(
             }
             outcome = if (plan == null) {
                 publishLog(logs, messages.watermarkFillFailed(), progress = null)
-                ConversionOutcome.Failure(FailureReason.AI_MARKS_FAILED, File(outcome.outputPath).name)
+                ConversionOutcome.Failure(FailureReason.AI_MARKS_FAILED, outcome.outputPath.substringAfterLast('/'))
             } else {
                 publishLog(logs, messages.watermarkFilled(plan.words, plan.stillCount, plan.frameByFrameCount), progress = null)
                 outcome
