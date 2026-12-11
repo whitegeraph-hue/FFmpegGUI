@@ -68,7 +68,7 @@ class ShowcaseScreensTest {
         val passes = listOf(false, false, false, false, false, false, false, true, true, true, true, true, true, true)
         for ((step, backwards) in passes.withIndex()) {
             for (label in labels) {
-                if (Ui.clickOnScreen(label) && Ui.waitFor(panelSays, 6_000)) return true
+                if (Ui.clickAndWait(label, panelSays, 5_000)) return true
             }
             val moved = Ui.scrollToolRow(backwards)
             Thread.sleep(700)
@@ -129,8 +129,8 @@ class ShowcaseScreensTest {
                 Log.w("CI-SHOWCASE", "the watermark tool never opened; labels now: " + Ui.texts().take(40))
             }
             if (panelOpen) {
-                val boxed = Ui.click("Put a box")
-                val chose = boxed && Ui.waitFor("How it goes", 15_000)
+                val boxed = Ui.clickAndWait("Put a box", "How it goes", 10_000)
+                val chose = boxed
                 Log.i("CI-SHOWCASE", "watermark panel open=$panelOpen box=$boxed methodChoice=$chose")
                 if (chose) {
                     Thread.sleep(2_500)
@@ -138,7 +138,7 @@ class ShowcaseScreensTest {
                 } else {
                     Log.w("CI-SHOWCASE", "the box or the method choice never showed: no watermark picture")
                 }
-                if (!Ui.click("Done")) {
+                if (!Ui.clickAndWait("Done", "Split", 5_000)) {
                     instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
                 }
                 Thread.sleep(2_000)

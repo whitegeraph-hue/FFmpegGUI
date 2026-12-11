@@ -109,6 +109,52 @@ object Ui {
         return android.graphics.Point(dm.widthPixels, dm.heightPixels)
     }
 
+    private fun realScreenSize(): android.graphics.Point {
+        val out = StringBuilder()
+        ui.executeShellCommand("wm size").use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { out.append(String(it.readBytes())) }
+        }
+        val found = Regex("(\\d+)x(\\d+)").find(out)
+        return if (found != null) {
+            android.graphics.Point(found.groupValues[1].toInt(), found.groupValues[2].toInt())
+        } else {
+            screenSize()
+        }
+    }
+
+    private fun tapAt(x: Int, y: Int) {
+        ui.executeShellCommand("input tap $x $y").use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        }
+    }
+
+    /**
+     * Clicks [label] and waits for [expected] to be on the screen: Compose's own click on the
+     * node or one of its parents first, then a real tap where the node says it is, and, if
+     * that changes nothing, the same tap shifted by the distance between the app window and
+     * the display (a bounds inside the window is reported from the window's top, while a tap
+     * is on the display). Each attempt is judged by the screen, not by what the call returned.
+     */
+    fun clickAndWait(label: String, expected: String, timeoutMs: Long = 6_000): Boolean {
+        val node = onScreenNode(label) ?: return false
+        var ancestor: android.view.accessibility.AccessibilityNodeInfo? = node
+        repeat(5) {
+            if (ancestor != null && ancestor.isClickable &&
+                ancestor.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) &&
+                waitFor(expected, timeoutMs)
+            ) return true
+            ancestor = ancestor?.parent
+        }
+        val r = boundsOf(node)
+        if (r.isEmpty) return false
+        val shift = (realScreenSize().y - screenSize().y).coerceAtLeast(0)
+        for (offset in listOf(0, shift, -shift)) {
+            tapAt(r.centerX(), r.centerY() + offset)
+            if (waitFor(expected, 3_000)) return true
+        }
+        return false
+    }
+
     /**
      * The first node showing [text] whose middle is on the screen now. A label can be in
      * the tree more than once (a row keeps some of its items off the screen, and a window
