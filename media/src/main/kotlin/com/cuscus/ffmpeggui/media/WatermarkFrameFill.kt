@@ -60,57 +60,86 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
         val frames = File(work, WatermarkFill.FRAMES).apply { mkdirs() }
         output.parentFile?.mkdirs()
         output.delete()
+        val stills = plan.slots.filter { it.fill.path == FillPath.STILL }
+        val moving = plan.slots.filter { it.fill.path == FillPath.EVERY_FRAME }
         try {
+            // Nothing but locked-off shots: the frames are never taken out. One
+            // picture is filled for each clip and laid over its own stretch, which
+            // is the whole job in a single encode.
+            if (moving.isEmpty() && stills.isNotEmpty()) {
+                val pictures = ArrayList<WatermarkFill.StillPatch>(stills.size)
+                // The count stays in frames, so the line he reads is in frames.
+                val framesOf = { ms: Long -> if (fps > 0.0) (ms / 1000.0 * fps).toInt() else 0 }
+                val totalFrames = framesOf(stills.maxOf { it.endMs }).coerceAtLeast(1)
+                stills.forEachIndexed { i, slot ->
+                    val folder = File(work, "one$i").apply { mkdirs() }
+                    val taken = executor.execute(
+                        WatermarkFill.extractOne(input, folder.absolutePath, crop, slot.startMs),
+                    ) { }
+                    if (taken !is ExecutionResult.Success) return taken
+                    val picture = File(folder, "000001.png")
+                    val source = (if (picture.isFile) BitmapFactory.decodeFile(picture.absolutePath) else null)
+                        ?: throw NoFrames()
+                    val filled = fill(source)
+                    val kept = File(work, "still$i.png")
+                    write(filled, kept)
+                    if (filled !== source) filled.recycle()
+                    source.recycle()
+                    pictures += WatermarkFill.StillPatch(kept.absolutePath, slot.startMs, slot.endMs)
+                    onProgress(framesOf(slot.endMs).coerceAtMost(totalFrames), totalFrames, slot)
+                }
+                return executor.execute(
+                    WatermarkFill.encodeStills(input, crop, pictures, output.absolutePath, tags),
+                ) { }
+            }
             val extracted = executor.execute(WatermarkFill.extractPatch(input, frames.absolutePath, crop)) { }
             if (extracted !is ExecutionResult.Success) return extracted
             val pictures = frames.listFiles { file -> file.name.endsWith(".png") }
                 ?.sortedBy { it.name } ?: emptyList()
             if (pictures.isEmpty()) throw NoFrames()
-            // One filled picture per clip that is filled once, kept until the clip ends.
-            val kept = HashMap<String, Bitmap>()
-            try {
-                pictures.forEachIndexed { index, picture ->
-                    val slot = WatermarkFill.slotAt(index, fps, plan.slots)
-                    val source = BitmapFactory.decodeFile(picture.absolutePath)
-                    if (source == null) {
-                        onProgress(index + 1, pictures.size, slot)
-                        return@forEachIndexed
-                    }
-                    try {
-                        val keptFill = slot?.let { kept[it.clipId] }
-                        when {
-                            slot == null -> Unit
-                            // A locked-off shot: the one fill made on the clip's first
-                            // frame, laid on every frame of it.
-                            keptFill != null -> write(keptFill, picture)
-                            slot.fill.path == FillPath.STILL -> {
-                                val filled = fill(source)
-                                // Kept for the clip's other frames, so it is copied out
-                                // of this frame's picture before that one is let go: the
-                                // fill changes the patch it is given, in place.
-                                val keep = filled.copy(Bitmap.Config.ARGB_8888, false)
-                                    ?: throw Unwritable()
-                                kept[slot.clipId] = keep
-                                write(keep, picture)
-                                if (filled !== source) filled.recycle()
-                            }
-                            else -> {
-                                val filled = fill(source)
-                                write(filled, picture)
-                                if (filled !== source) filled.recycle()
-                            }
-                        }
-                    } finally {
-                        source.recycle()
-                    }
+            // A clip that is filled once gets one picture of its own, laid over the
+            // whole of it at the end: its frames are never written back, so a locked
+            // -off shot costs one fill and nothing else.
+            val stillPatches = ArrayList<WatermarkFill.StillPatch>()
+            val filledOnce = HashSet<String>()
+            pictures.forEachIndexed { index, picture ->
+                val slot = WatermarkFill.slotAt(index, fps, plan.slots)
+                val source = BitmapFactory.decodeFile(picture.absolutePath)
+                if (source == null) {
                     onProgress(index + 1, pictures.size, slot)
+                    return@forEachIndexed
                 }
-            } finally {
-                kept.values.forEach { it.recycle() }
-                kept.clear()
+                try {
+                    when {
+                        slot == null -> Unit
+                        slot.fill.path == FillPath.STILL -> if (filledOnce.add(slot.clipId)) {
+                            val filled = fill(source)
+                            val kept = File(work, "still-${slot.clipId}.png")
+                            write(filled, kept)
+                            if (filled !== source) filled.recycle()
+                            stillPatches += WatermarkFill.StillPatch(kept.absolutePath, slot.startMs, slot.endMs)
+                        }
+                        else -> {
+                            val filled = fill(source)
+                            write(filled, picture)
+                            if (filled !== source) filled.recycle()
+                        }
+                    }
+                } finally {
+                    source.recycle()
+                }
+                onProgress(index + 1, pictures.size, slot)
             }
             return executor.execute(
-                WatermarkFill.encodePatches(input, frames.absolutePath, fps, crop, output.absolutePath, tags),
+                WatermarkFill.encodePatches(
+                    input = input,
+                    frameDir = frames.absolutePath,
+                    fps = fps,
+                    crop = crop,
+                    output = output.absolutePath,
+                    stills = stillPatches,
+                    tags = tags,
+                ),
             ) { }
         } finally {
             work.deleteRecursively()

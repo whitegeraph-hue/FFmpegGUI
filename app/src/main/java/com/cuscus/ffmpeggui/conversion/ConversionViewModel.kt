@@ -3308,7 +3308,7 @@ class ConversionViewModel(
             // its own estimate, rather than a percentage of something already finished.
             val fillStartedAt = SystemClock.elapsedRealtime()
             var lastSaid = 0L
-            val fillProgress: (Int, Int) -> Unit = { done, total ->
+            val fillProgress: (Int, Int, com.cuscus.ffmpeggui.core.erase.FillPath?) -> Unit = { done, total, path ->
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastSaid >= FILL_REPORT_EVERY_MS || done == total) {
                     lastSaid = now
@@ -3317,7 +3317,7 @@ class ConversionViewModel(
                     val left = ((total - done).coerceAtLeast(0) * each)
                     publishLog(
                         logs,
-                        messages.watermarkFillProgress(done, total, each, InpaintTime.words(left)),
+                        messages.watermarkFillProgress(done, total, each, InpaintTime.words(left), path),
                         progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null,
                     )
                     if (total > 0) exportNotifier.progress((done.toFloat() / total).coerceIn(0f, 1f))
@@ -3332,7 +3332,7 @@ class ConversionViewModel(
                     timeline = settings.timeline,
                     whole = settings.wholeEffects,
                     trimStartMs = settings.trimStartMs,
-                    onProgress = { done, total -> fillProgress(done, total) },
+                    onProgress = { done, total, path -> fillProgress(done, total, path) },
                 )
             } catch (e: CancellationException) {
                 throw e

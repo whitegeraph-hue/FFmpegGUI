@@ -36,6 +36,13 @@ object InpaintTime {
      */
     const val FRAME_IO_MS = 400L
 
+    /**
+     * Writing the video back out once, with one picture laid over it: 7 ms a
+     * frame measured on a laptop for a 720p clip, taken at three times that for
+     * a phone's encoder.
+     */
+    const val ENCODE_MS_PER_FRAME = 20L
+
     /** How long a frame of [method] takes, or null for the methods that do not fill frame by frame. */
     fun perFrame(method: WatermarkMethod): Long? = when (method) {
         WatermarkMethod.AI_FAST -> FAST_MS_PER_FRAME
