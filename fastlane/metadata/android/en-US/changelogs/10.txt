@@ -1,0 +1,3 @@
+* Fix: the AI fill could stop on the first frame and keep nothing
+* The fill now writes into a picture it owns, so it cannot fail on that
+* Everything from 0.9 is here: the frame-by-frame progress, and the quick locked-off path
