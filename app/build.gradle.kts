@@ -319,12 +319,15 @@ val verifySherpaOnnx = tasks.register<VerifySherpaOnnx>("verifySherpaOnnx") {
 tasks.named("preBuild") { dependsOn(verifySherpaOnnx) }
 
 // ---------------------------------------------------------------------------
-// Offline guarantee
+// Network guarantee
 //
-// The app must never be able to reach the network on its own. Library manifests
-// are merged into the final one, so a dependency could silently add a network
-// permission; this check inspects the merged manifest of every variant and
-// fails the build if one shows up.
+// The app reaches the network for one thing only: fetching a model the user
+// asks for in the settings (SpeechModelStore.download). INTERNET is therefore
+// declared by the app itself, on purpose, and nothing else is allowed. Library
+// manifests are merged into the final one, so a dependency could silently add
+// another network permission; this check inspects the merged manifest of every
+// variant and fails the build if one shows up, or if INTERNET appears without
+// the app's own manifest declaring it.
 // ---------------------------------------------------------------------------
 
 abstract class VerifyNoNetworkPermissions : DefaultTask() {
@@ -332,6 +335,11 @@ abstract class VerifyNoNetworkPermissions : DefaultTask() {
     @get:InputFile
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val mergedManifest: RegularFileProperty
+
+    /** What the app itself asks for: the one network permission, declared on purpose. */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val ownManifest: RegularFileProperty
 
     @TaskAction
     fun verify() {
@@ -344,11 +352,22 @@ abstract class VerifyNoNetworkPermissions : DefaultTask() {
                     "or drop the dependency that declares them."
             )
         }
+        // INTERNET is the app's own, for the model download: it may only be there because
+        // the app's manifest says so, never because a dependency brought it along.
+        if (manifest.contains("\"$ALLOWED\"") && !ownManifest.get().asFile.readText().contains("\"$ALLOWED\"")) {
+            throw GradleException(
+                "A dependency added $ALLOWED to the merged manifest. It is the app's own permission " +
+                    "(the model download) and must be declared in app/src/main/AndroidManifest.xml, " +
+                    "not inherited; remove it with tools:node=\"remove\" or drop the dependency."
+            )
+        }
     }
 
     companion object {
+        /** The one the app declares itself (see the note above). */
+        const val ALLOWED = "android.permission.INTERNET"
+
         val FORBIDDEN = listOf(
-            "android.permission.INTERNET",
             "android.permission.ACCESS_NETWORK_STATE",
             "android.permission.ACCESS_WIFI_STATE",
             "android.permission.CHANGE_NETWORK_STATE",
@@ -384,6 +403,7 @@ androidComponents {
             group = "verification"
             description = "Fails if the merged ${variant.name} manifest requests a network permission."
             mergedManifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
+            ownManifest.set(file("src/main/AndroidManifest.xml"))
         }
         // Run it as part of every build of this variant.
         tasks.matching { it.name == "assemble$variantName" || it.name == "bundle$variantName" }
