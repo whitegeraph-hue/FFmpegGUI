@@ -72,7 +72,7 @@ class ShowcaseScreensTest {
             }
             val moved = Ui.scrollToolRow(backwards)
             Thread.sleep(700)
-            Log.i("CI-SHOWCASE", "step $step back=$backwards moved=$moved, row: " + Ui.labelsAt(rowY))
+            Log.i("CI-SHOWCASE", "step $step back=$backwards moved=$moved, labels: " + Ui.texts().drop(8).take(30))
             if (!moved) {
                 // Nothing scrollable in the tree: a finger in the row is all that is left.
                 Ui.swipeLeftAt(rowY)
