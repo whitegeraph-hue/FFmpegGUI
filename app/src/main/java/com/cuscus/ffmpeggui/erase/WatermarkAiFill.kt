@@ -113,10 +113,13 @@ class WatermarkAiFill(
         // The XMP packet where the format keeps one, on top of the muxer's tags. Best
         // effort: a file is never thrown away over a label, and a mark in the corner of
         // his own footage is the one thing he would not accept.
-        val marked = when (AiSeal.mark(file, disclosure, AiDisclosure.COMPOSITE)) {
+        val written = AiSeal.mark(file, disclosure, AiDisclosure.COMPOSITE)
+        val marked = when (written) {
             AiSeal.Marked.WRITTEN, AiSeal.Marked.TAGS_ONLY -> true
             AiSeal.Marked.NO_PLACE, AiSeal.Marked.FAILED -> false
         }
+        // Kept for the log of a build that meets a file it cannot mark: which of the two it was.
+        if (!marked) android.util.Log.w("WatermarkAiFill", "The AI XMP packet was not written ($written)")
         onNote("AI fill applied")
         Filled(plan, speedFallback = speed && method == WatermarkMethod.AI_STILL, marked = marked)
     }
