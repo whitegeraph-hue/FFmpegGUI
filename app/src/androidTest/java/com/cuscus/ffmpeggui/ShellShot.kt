@@ -63,11 +63,17 @@ object Ui {
         nodes.forEach { android.util.Log.i("CI-A11Y", "${it.className} click=${it.isClickable} '${label(it)}'") }
     }
 
-    private fun find(text: String): android.view.accessibility.AccessibilityNodeInfo? {
-        val nodes=all()
-        return nodes.firstOrNull { it.text?.toString()?.equals(text,ignoreCase=true)==true || it.contentDescription?.toString()?.equals(text,ignoreCase=true)==true }
-            ?: nodes.firstOrNull { label(it).contains(text,ignoreCase=true) }
+    /** Every node showing [text]: the exact ones when there are any, else the ones containing it. */
+    private fun matches(text: String): List<android.view.accessibility.AccessibilityNodeInfo> {
+        val nodes = all()
+        val exact = nodes.filter {
+            it.text?.toString()?.equals(text, ignoreCase = true) == true ||
+                it.contentDescription?.toString()?.equals(text, ignoreCase = true) == true
+        }
+        return exact.ifEmpty { nodes.filter { label(it).contains(text, ignoreCase = true) } }
     }
+
+    private fun find(text: String): android.view.accessibility.AccessibilityNodeInfo? = matches(text).firstOrNull()
 
     fun waitFor(text: String, timeoutMs: Long): Boolean {
         val end = System.currentTimeMillis() + timeoutMs
@@ -84,12 +90,13 @@ object Ui {
      * CI tree showed Compose cards whose labels have no clickable ancestor in
      * the accessibility tree; the click is merged elsewhere).
      */
-    fun click(text: String): Boolean {
-        val label = find(text) ?: return false
+    fun click(text: String): Boolean = find(text)?.let { clickNode(it) } ?: false
+
+    private fun clickNode(label: android.view.accessibility.AccessibilityNodeInfo): Boolean {
         var node: android.view.accessibility.AccessibilityNodeInfo? = label
         while (node != null && !node.isClickable) node = node.parent
         if (node != null && node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true
-        val r = android.graphics.Rect().also { label.getBoundsInScreen(it) }
+        val r = boundsOf(label)
         if (r.isEmpty) return false
         ui.executeShellCommand("input tap ${r.centerX()} ${r.centerY()}").use { pfd ->
             java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
@@ -102,31 +109,34 @@ object Ui {
         return android.graphics.Point(dm.widthPixels, dm.heightPixels)
     }
 
-    private fun boundsOf(text: String): android.graphics.Rect? {
-        val node = find(text) ?: return null
-        val r = android.graphics.Rect().also { node.getBoundsInScreen(it) }
-        return r.takeUnless { it.isEmpty }
+    /**
+     * The first node showing [text] whose middle is on the screen now. A label can be in
+     * the tree more than once (a row keeps some of its items off the screen, and a window
+     * can hold a copy), and a tap at the middle of an off-screen one lands on something
+     * else entirely: only an on-screen one is a thing a finger could reach.
+     */
+    private fun onScreenNode(text: String): android.view.accessibility.AccessibilityNodeInfo? {
+        val size = screenSize()
+        return matches(text).firstOrNull { node ->
+            val r = android.graphics.Rect().also { node.getBoundsInScreen(it) }
+            !r.isEmpty && r.centerX() in 0..size.x && r.centerY() in 0..size.y
+        }
     }
 
-    /**
-     * Whether [text] sits on the screen now. A tool row keeps the items scrolled out of
-     * sight in the accessibility tree, and a tap at one of their middles would land on
-     * something else entirely.
-     */
-    fun onScreen(text: String): Boolean {
-        val r = boundsOf(text) ?: return false
-        val size = screenSize()
-        return r.centerX() in 0..size.x && r.centerY() in 0..size.y
-    }
+    private fun boundsOf(node: android.view.accessibility.AccessibilityNodeInfo): android.graphics.Rect =
+        android.graphics.Rect().also { node.getBoundsInScreen(it) }
+
+    /** Whether [text] sits on the screen now. */
+    fun onScreen(text: String): Boolean = onScreenNode(text) != null
 
     /** Clicks [text] only when it is on the screen now. */
-    fun clickOnScreen(text: String): Boolean = onScreen(text) && click(text)
+    fun clickOnScreen(text: String): Boolean {
+        val node = onScreenNode(text) ?: return false
+        return clickNode(node)
+    }
 
     /** The height of the middle of the on-screen node showing [text], for a swipe along its row. */
-    fun centerYOnScreen(text: String): Int? {
-        if (!onScreen(text)) return null
-        return boundsOf(text)?.centerY()
-    }
+    fun centerYOnScreen(text: String): Int? = onScreenNode(text)?.let { boundsOf(it).centerY() }
 
     /** Swipes left across the row at [y], as a finger would, to bring its later items into view. */
     fun swipeLeftAt(y: Int) {

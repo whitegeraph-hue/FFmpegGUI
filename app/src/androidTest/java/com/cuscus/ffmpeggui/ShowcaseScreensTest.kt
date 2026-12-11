@@ -111,12 +111,18 @@ class ShowcaseScreensTest {
             // which is where a logo usually sits. The panel is only photographed once its
             // method choice is on screen, so a picture of some other screen never goes out
             // under this name.
-            val rowY = Ui.centerYOnScreen("Split")
+            var rowY: Int? = null
+            for (label in listOf("Split", "Freeze", "Trim", "Pause cuts", "Scenes", "Beats")) {
+                if (rowY == null) rowY = Ui.centerYOnScreen(label)
+            }
+            // The tool row is the last thing above the navigation bar, on a phone with the
+            // timeline open: a fallback only for a tree that named none of its tools.
+            if (rowY == null) rowY = (context.resources.displayMetrics.heightPixels * 0.86f).toInt()
+            Log.i("CI-SHOWCASE", "tool row at y=$rowY, labels now: " + Ui.texts().take(25))
             var panelOpen = false
-            if (rowY == null) {
-                Log.w("CI-SHOWCASE", "no tool row on screen: the watermark panel was not opened")
-            } else {
-                panelOpen = openTool("Remove watermark", "Put a box over the logo", rowY, "Split")
+            panelOpen = openTool("Remove watermark", "Put a box over the logo", rowY, "Split")
+            if (!panelOpen) {
+                Log.w("CI-SHOWCASE", "the watermark tool never opened; labels now: " + Ui.texts().take(40))
             }
             if (panelOpen) {
                 val boxed = Ui.click("Put a box over the logo")
