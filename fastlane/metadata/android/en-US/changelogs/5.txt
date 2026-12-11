@@ -1,0 +1,5 @@
+* Remove watermark now has an AI fill: the mark is rebuilt, not smeared
+* Auto, MI-GAN or LaMa inside it, and Auto picks per clip
+* A locked-off shot is filled once and reused, so it is quick
+* The wait is shown in plain time before it starts
+* Formats that cannot keep the fill are refused, not half-done
