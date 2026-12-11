@@ -1,0 +1,4 @@
+* AI fill no longer throws the export away when the AI marker cannot be written
+* The file is kept, and the log says the marker was skipped
+* The watermark box can shrink to a small logo, not only to a crop's minimum
+* Everything from 0.5 is here: AI fill with Auto, MI-GAN and LaMa
