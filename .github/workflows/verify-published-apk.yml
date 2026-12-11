@@ -5,6 +5,9 @@
 name: Verify published APK
 
 on:
+  push:
+    branches:
+      - verify-published-apk
   workflow_dispatch:
 
 permissions:
@@ -17,7 +20,7 @@ jobs:
     steps:
       - name: Download the published asset
         run: |
-          curl -sL -o "$RUNNER_TEMP/ffmpeggui.apk" "https://github.com/whitegeraph-hue/FFmpegGUI/releases/download/v0.3-alpha-android/ffmpeggui-0.3-alpha.apk"
+          curl -sL -o "$RUNNER_TEMP/ffmpeggui.apk" "https://github.com/whitegeraph-hue/FFmpegGUI/releases/download/v0.4-alpha-android/ffmpeggui-0.4-alpha.apk"
           ls -l "$RUNNER_TEMP/ffmpeggui.apk"
           shasum -a 256 "$RUNNER_TEMP/ffmpeggui.apk"
 
