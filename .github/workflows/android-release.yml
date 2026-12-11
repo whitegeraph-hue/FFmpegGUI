@@ -1,0 +1,114 @@
+# Builds the Android release APK, signs it with the release key (which lives
+# encrypted in signing/), proves the certificate is the one already installed on
+# the phone, and replaces the asset on an existing release.
+#
+# Nothing secret is in this file or in the repository: the passphrase comes from
+# the repository secret SIGNING_KEY_PASSPHRASE, and the keystore's own password
+# travels inside the encrypted bundle.
+name: Android release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit or branch to build"
+        required: true
+        default: "linux-desktop"
+      tag:
+        description: "Existing release tag whose asset is replaced"
+        required: true
+        default: "v0.3-alpha-android"
+      asset_name:
+        description: "Asset file name on the release"
+        required: true
+        default: "ffmpeggui-0.3-alpha.apk"
+
+permissions:
+  contents: write
+
+env:
+  # The key already installed on his phone (signing/README.md).
+  EXPECTED_CERT_SHA256: 93990aad232118e2d7ec0d89fbe552349e8829fb7b8440a967484a582373aa4d
+
+jobs:
+  build-sign-publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the revision to build
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install the Android SDK packages
+        run: |
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SM" ] || SM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$SM" --sdk_root="$ANDROID_HOME" --licenses > /dev/null
+          "$SM" --sdk_root="$ANDROID_HOME" "platforms;android-37.1" "build-tools;37.0.0"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Fetch the pinned FFmpeg runtime
+        run: bash scripts/fetch-ffmpeg-kit-next.sh
+
+      - name: Run the core tests
+        run: ./gradlew :core:test --stacktrace
+
+      - name: Build the release APK
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Sign it with the release key
+        env:
+          SIGNING_KEY_PASSPHRASE: ${{ secrets.SIGNING_KEY_PASSPHRASE }}
+          NAME: ${{ inputs.asset_name }}
+        run: |
+          if [ -z "$SIGNING_KEY_PASSPHRASE" ]; then
+            echo "::error::No SIGNING_KEY_PASSPHRASE secret. The token needs Repository permissions > Secrets: Read and write before it can be set."
+            exit 1
+          fi
+          work="$RUNNER_TEMP/signing"
+          mkdir -p "$work/restored"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 300000 \
+            -in signing/ffmpeggui-release-key.tar.enc \
+            -out "$work/keybundle.tar" -pass env:SIGNING_KEY_PASSPHRASE
+          tar -xf "$work/keybundle.tar" -C "$work/restored"
+          ks="$work/restored/ffmpeggui-release.jks"
+          # inside.txt names the keystore's own password: its last word is it.
+          kspass="$(tr -s '[:space:]' '\n' < "$work/restored/inside.txt" | grep -v '^$' | tail -1)"
+          printf '%s\n' "$kspass" > "$work/ks1.txt"
+          printf '%s\n' "$kspass" > "$work/ks2.txt"
+          bt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$bt/apksigner" sign --ks "$ks" --ks-key-alias ffmpeggui \
+            --ks-pass "file:$work/ks1.txt" --key-pass "file:$work/ks2.txt" \
+            --out "$RUNNER_TEMP/$NAME" \
+            app/build/outputs/apk/release/app-release-unsigned.apk
+          rm -rf "$work"
+          "$bt/apksigner" verify --print-certs "$RUNNER_TEMP/$NAME" | tee "$RUNNER_TEMP/certs.txt"
+          got="$(grep -m1 'SHA-256 digest' "$RUNNER_TEMP/certs.txt" | awk '{print $NF}')"
+          echo "Signed with $got"
+          if [ "$got" != "$EXPECTED_CERT_SHA256" ]; then
+            echo "::error::Signed with $got, not the key already on his phone ($EXPECTED_CERT_SHA256). Not publishing."
+            exit 1
+          fi
+          ls -l "$RUNNER_TEMP/$NAME"
+
+      - name: Replace the asset on the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          NAME: ${{ inputs.asset_name }}
+        run: |
+          f="$RUNNER_TEMP/$NAME"
+          id="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name == "'"$NAME"'") | .id')"
+          if [ -n "$id" ]; then
+            echo "Removing the old asset $id"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id"
+          fi
+          gh release upload "$TAG" "$f" --repo "$GITHUB_REPOSITORY"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | "\(.name) \(.size) \(.state)"'
