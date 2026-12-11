@@ -52,7 +52,7 @@ data class FillPlan(val slots: List<ClipFillSlot>) {
                     fill = ClipFill.decide(
                         method = method,
                         still = still[clip.id] ?: false,
-                        frames = frames[clip.id] ?: frames(clip.lengthMs),
+                        frames = frames[clip.id] ?: FillPlan.frames(clip.lengthMs),
                     ),
                 )
             },
