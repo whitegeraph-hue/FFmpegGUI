@@ -94,6 +94,10 @@ internal fun watermarkFilter(
             softened(box, sigma, label)
     }
 
+    // The AI fills are not filters: the frames go through a model before the
+    // command is built (WatermarkAi), so the graph carries nothing for them.
+    WatermarkMethod.AI_STILL, WatermarkMethod.AI_FAST, WatermarkMethod.AI_BEST -> null
+
     WatermarkMethod.BLUR -> watermark.boxIn(frameWidth, frameHeight)?.let { box ->
         val sigma = fmt("%.2f", watermark.blurSigma(box))
         softened(box, sigma, label)

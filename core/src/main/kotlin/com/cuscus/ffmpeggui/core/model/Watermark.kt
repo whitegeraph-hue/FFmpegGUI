@@ -16,6 +16,29 @@ enum class WatermarkMethod {
      * background too busy to be guessed from its edges.
      */
     BLUR,
+
+    /**
+     * Filled in by an inpainting model, once for the whole shot: the clip is
+     * checked first, and only a locked-off shot (the camera still, the mark
+     * still) is filled this way, since what is behind the box is then the same
+     * in every frame. One fill, reused: the closest to the mark never being
+     * there that a phone can do. A shot that moves falls back to
+     * [AI_FAST] or [AI_BEST], and the panel says which path ran.
+     */
+    AI_STILL,
+
+    /**
+     * Filled in by MI-GAN (MIT), frame by frame: what is behind the box is
+     * worked out anew for each frame, so the picture moving behind the mark is
+     * followed. About a second a frame on a phone.
+     */
+    AI_FAST,
+
+    /**
+     * Filled in by LaMa (Apache 2.0), frame by frame: better than [AI_FAST] on
+     * large and structured holes, seconds a frame, so kept to short clips.
+     */
+    AI_BEST,
 }
 
 /**

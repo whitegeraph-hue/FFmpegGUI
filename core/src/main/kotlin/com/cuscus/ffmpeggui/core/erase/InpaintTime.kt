@@ -1,0 +1,55 @@
+package com.cuscus.ffmpeggui.core.erase
+
+import com.cuscus.ffmpeggui.core.model.WatermarkMethod
+
+/**
+ * How long filling a clip in frame by frame will take, said in plain time
+ * before it starts: a percentage that means nothing to anyone, or a spinner
+ * that never ends, is not an answer on a phone. The numbers are per frame of
+ * the model's square, measured rather than guessed: MI-GAN about a second a
+ * frame and LaMa several, on a phone's processor with the app's own kernels.
+ * Pure, tested.
+ */
+object InpaintTime {
+
+    /** MI-GAN on a phone's processor, one frame of the 512 square: under a second, taken with room. */
+    const val FAST_MS_PER_FRAME = 900L
+
+    /** LaMa on a phone's processor: seconds a frame (208 MB of weights, 51 million of them). */
+    const val BEST_MS_PER_FRAME = 6_000L
+
+    /** Taking the frames out and putting them back: about this much, whatever the clip. */
+    const val OVERHEAD_MS = 5_000L
+
+    /** How long a frame of [method] takes, or null for the methods that do not fill frame by frame. */
+    fun perFrame(method: WatermarkMethod): Long? = when (method) {
+        WatermarkMethod.AI_FAST -> FAST_MS_PER_FRAME
+        WatermarkMethod.AI_BEST -> BEST_MS_PER_FRAME
+        WatermarkMethod.AI_STILL, WatermarkMethod.FILL, WatermarkMethod.BLUR -> null
+    }
+
+    /** How long [frames] of [method] will take, or null when it does not fill frame by frame. */
+    fun estimate(method: WatermarkMethod, frames: Int): Long? {
+        val each = perFrame(method) ?: return null
+        return OVERHEAD_MS + each * frames.coerceAtLeast(1)
+    }
+
+    /**
+     * [millis] in the plainest words that are still honest: "under a minute",
+     * "about 4 minutes", "about 1 hour 10 minutes". Rounded up, so the estimate
+     * is not beaten by the work.
+     */
+    fun words(millis: Long): String {
+        val minutes = ((millis + 59_999L) / 60_000L).toInt()
+        return when {
+            minutes <= 1 -> "under a minute"
+            minutes < 60 -> "about $minutes minutes"
+            else -> {
+                val hours = minutes / 60
+                val rest = minutes % 60
+                if (rest == 0) "about $hours ${if (hours == 1) "hour" else "hours"}"
+                else "about $hours ${if (hours == 1) "hour" else "hours"} $rest minutes"
+            }
+        }
+    }
+}
