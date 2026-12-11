@@ -76,9 +76,11 @@ class ShowcaseScreensTest {
         for (slot in 0 until 6) {
             Ui.tap(first + step * slot, y)
             if (Ui.waitFor(expected, 2_500)) return true
-            // Another tool's panel may have opened: close it and go on.
-            if (!Ui.onScreen("Split") && !Ui.onScreen("Add clip")) {
-                instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            // Another tool's panel may have opened: its header carries Done. Close it and go on.
+            if (Ui.inTree("Done")) {
+                if (!Ui.click("Done")) {
+                    instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                }
                 Thread.sleep(800)
             }
         }
