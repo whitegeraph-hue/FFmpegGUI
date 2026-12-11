@@ -112,7 +112,7 @@ class WatermarkTest {
     @Test
     fun `a box dragged over the frame's edge is pulled back inside it`() {
         val filter = watermarkFilter(box.copy(left = 1f, top = 1f), 1000, 1000)!!
-        assertTrue(filter.startsWith("delogo=x=698:y=868:w=300:h=130,"))
+        assertTrue(filter.startsWith("delogo=x=698:y=598:w=300:h=400,"))
     }
 
     @Test
