@@ -90,9 +90,10 @@ jobs:
             echo "PID=$(adb shell pidof com.cuscus.ffmpeggui)"
             adb exec-out screencap -p > "$RUNNER_TEMP/opened.png"
             adb root || true
-            sleep 5
-            { adb shell ls -l /data/data/com.cuscus.ffmpeggui/files/erase/migan/; \
-              adb shell sha256sum /data/data/com.cuscus.ffmpeggui/files/erase/migan/migan_pipeline_v2.onnx; } 2>&1 | tee "$RUNNER_TEMP/model-files.txt" || true
+            sleep 6
+            adb shell id | tee "$RUNNER_TEMP/model-files.txt" || true
+            adb shell ls -l /data/data/com.cuscus.ffmpeggui/files/erase/migan/ 2>&1 | tee -a "$RUNNER_TEMP/model-files.txt" || true
+            adb shell sha256sum /data/data/com.cuscus.ffmpeggui/files/erase/migan/migan_pipeline_v2.onnx 2>&1 | tee -a "$RUNNER_TEMP/model-files.txt" || true
             adb logcat -d -t 600 > "$RUNNER_TEMP/logcat.txt" || true
 
       - name: Keep the screenshot
