@@ -62,20 +62,42 @@ class ShowcaseScreensTest {
      * The row is scrolled by swiping at [rowY], the height of the row while it still
      * held [anchor]: once the row has moved, the anchor is off the screen.
      */
-    private fun openTool(labels: List<String>, panelSays: String, rowY: Int): Boolean {
-        // Forward to the end of the row, then back to its start: whichever way a page of
-        // the row is reached, one of the two passes has it on the screen when it is checked.
-        val passes = listOf(false, false, false, false, false, false, false, true, true, true, true, true, true, true)
-        for ((step, backwards) in passes.withIndex()) {
+    /**
+     * Taps each slot of the tool row once, in turn, until [expected] shows: the row is a line
+     * of 68dp buttons under the timeline, and the screenshot of it says where they are on the
+     * display, whatever the accessibility tree reports for them.
+     */
+    private fun tapSlots(expected: String): Boolean {
+        val density = context.resources.displayMetrics.density
+        val step = (70 * density).toInt()
+        val first = (38 * density).toInt()
+        val y = (695 * density).toInt()
+        for (slot in 0 until 6) {
+            Ui.tap(first + step * slot, y)
+            if (Ui.waitFor(expected, 2_500)) return true
+            // Another tool's panel may have opened: close it and go on.
+            if (!Ui.onScreen("Split") && !Ui.onScreen("Add clip")) {
+                instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                Thread.sleep(800)
+            }
+        }
+        return false
+    }
+
+    private fun openTool(labels: List<String>, panelSays: String): Boolean {
+        for (backwards in listOf(false, false, false, false, false, false, true, true, true, true, true, true)) {
             for (label in labels) {
-                if (Ui.clickAndWait(label, panelSays, 5_000)) return true
+                if (Ui.clickAndWait(label, panelSays, 3_000)) return true
+                if (Ui.onScreen(label)) {
+                    Log.i("CI-SHOWCASE", "on screen: $label -> " + Ui.describe(label))
+                    if (tapSlots(panelSays)) return true
+                }
             }
             val moved = Ui.scrollToolRow(backwards)
             Thread.sleep(700)
-            Log.i("CI-SHOWCASE", "step $step back=$backwards moved=$moved, labels: " + Ui.texts().drop(8).take(30))
+            Log.i("CI-SHOWCASE", "back=$backwards moved=$moved labels=" + Ui.texts().drop(20).take(12))
             if (!moved) {
-                // Nothing scrollable in the tree: a finger in the row is all that is left.
-                Ui.swipeLeftAt(rowY)
+                Ui.swipeLeftAt((695 * context.resources.displayMetrics.density).toInt())
                 Thread.sleep(900)
             }
         }
@@ -124,7 +146,7 @@ class ShowcaseScreensTest {
             // the fallback for a tree that would not scroll the row itself.
             val rowY = (context.resources.displayMetrics.heightPixels * 0.95f).toInt()
             Log.i("CI-SHOWCASE", "tool row fallback y=$rowY, labels now: " + Ui.texts().take(25))
-            val panelOpen = openTool(listOf("Remove watermark", "Remove", "atermark", "Watermark"), "Put a box", rowY)
+            val panelOpen = openTool(listOf("Remove watermark", "Remove", "atermark", "Watermark"), "Put a box")
             if (!panelOpen) {
                 Log.w("CI-SHOWCASE", "the watermark tool never opened; labels now: " + Ui.texts().take(40))
             }

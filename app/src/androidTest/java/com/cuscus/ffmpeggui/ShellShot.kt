@@ -128,6 +128,21 @@ object Ui {
         }
     }
 
+    /** A real tap at a point on the display. */
+    fun tap(x: Int, y: Int) {
+        ui.executeShellCommand("input tap $x $y").use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        }
+    }
+
+    /** What the tree says about [text]: where it is, whether it takes a click, and in which window. */
+    fun describe(text: String): String {
+        val node = find(text) ?: return "not in the tree"
+        val r = boundsOf(node)
+        return "bounds=$r clickable=${node.isClickable} class=${node.className} window=${node.windowId} " +
+            "windows=${ui.windows.joinToString(",") { "${it.id}:${it.type}:${android.graphics.Rect().also { rect -> it.getBoundsInScreen(rect) }}" }}"
+    }
+
     /**
      * Clicks [label] and waits for [expected] to be on the screen: Compose's own click on the
      * node or one of its parents first, then a real tap where the node says it is, and, if
