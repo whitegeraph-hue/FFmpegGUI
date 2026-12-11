@@ -34,6 +34,12 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
 
     private val appContext = context.applicationContext
 
+    /** A frame as a picture the fill may write into: a decoded one is immutable. */
+    private fun decode(path: String): Bitmap? = BitmapFactory.decodeFile(
+        path,
+        BitmapFactory.Options().apply { inMutable = true },
+    )
+
     class Unreadable : IOException("The video cannot be read")
     class NoFrames : IOException("No frame could be taken out of the video")
     class Unwritable : IOException("The filled frame cannot be written")
@@ -78,7 +84,7 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
                     ) { }
                     if (taken !is ExecutionResult.Success) return taken
                     val picture = File(folder, "000001.png")
-                    val source = (if (picture.isFile) BitmapFactory.decodeFile(picture.absolutePath) else null)
+                    val source = (if (picture.isFile) decode(picture.absolutePath) else null)
                         ?: throw NoFrames()
                     val filled = fill(source)
                     val kept = File(work, "still$i.png")
@@ -104,7 +110,7 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
             val filledOnce = HashSet<String>()
             pictures.forEachIndexed { index, picture ->
                 val slot = WatermarkFill.slotAt(index, fps, plan.slots)
-                val source = BitmapFactory.decodeFile(picture.absolutePath)
+                val source = decode(picture.absolutePath)
                 if (source == null) {
                     onProgress(index + 1, pictures.size, slot)
                     return@forEachIndexed
