@@ -155,12 +155,12 @@ class ClipFillTest {
     }
 
     @Test
-    fun `the still path is one fill, and only the frames going out and back grow`() {
+    fun `the still path is one fill, and only the writing of the clip grows`() {
         val short = ClipFill.decide(WatermarkMethod.AI_STILL, still = true, frames = 30)
         val long = ClipFill.decide(WatermarkMethod.AI_STILL, still = true, frames = 3_000)
-        // One model run either way; the difference is the pictures taken out and put back.
+        // One model run either way; the difference is the clip being written back once.
         assertEquals(
-            InpaintTime.FRAME_IO_MS * (3_000 - 30),
+            InpaintTime.ENCODE_MS_PER_FRAME * (3_000 - 30),
             long.estimateMillis - short.estimateMillis,
         )
         assertTrue(long.estimateMillis < long.frames * InpaintTime.FAST_MS_PER_FRAME)

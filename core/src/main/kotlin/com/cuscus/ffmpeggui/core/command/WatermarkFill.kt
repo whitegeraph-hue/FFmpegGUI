@@ -45,8 +45,68 @@ object WatermarkFill {
     )
 
     /**
+     * One picture laid over a stretch of [input]: what a locked-off shot needs,
+     * filled once and used for the whole of itself.
+     */
+    data class StillPatch(val patch: String, val startMs: Long, val endMs: Long)
+
+    /** One frame of [input] at [atMs], cut to [crop] and squeezed to the model's square. */
+    fun extractOne(input: String, frameDir: String, crop: InpaintArea.Box, atMs: Long): FfmpegCommand =
+        FfmpegCommand(
+            listOf(
+                "-hide_banner", "-y",
+                "-ss", fmt("%.3f", atMs / 1000.0), "-i", input,
+                "-frames:v", "1",
+                "-vf", "crop=${crop.width}:${crop.height}:${crop.left}:${crop.top}," +
+                    "scale=${InpaintArea.SIDE}:${InpaintArea.SIDE}:flags=bicubic",
+                framePattern(frameDir),
+            ),
+        )
+
+    /** The filter that lays each of [stills] over its own stretch, chained after [base] (a filter label). */
+    private fun overStills(base: String, crop: InpaintArea.Box, stills: List<StillPatch>, first: Int): String {
+        val parts = ArrayList<String>(stills.size + 1)
+        var from = base
+        stills.forEachIndexed { i, still ->
+            val input = i + first
+            val to = "s$i"
+            parts += "[$input:v]scale=${crop.width}:${crop.height}:flags=bicubic[p$i]"
+            parts += "[$from][p$i]overlay=x=${crop.left}:y=${crop.top}:" +
+                "enable='between(t,${fmt("%.3f", still.startMs / 1000.0)},${fmt("%.3f", still.endMs / 1000.0)})'[$to]"
+            from = to
+        }
+        return parts.joinToString(";")
+    }
+
+    /**
+     * A clip of locked-off shots and nothing else: the frames are not taken out
+     * at all, the filled pictures are laid over [input] where each clip sits, and
+     * the sound is kept. The whole job is one encode.
+     */
+    fun encodeStills(
+        input: String,
+        crop: InpaintArea.Box,
+        stills: List<StillPatch>,
+        output: String,
+        tags: List<String> = emptyList(),
+    ): FfmpegCommand {
+        val graph = overStills("0:v", crop, stills, 1) + ";[s${stills.lastIndex}]format=yuv420p[v]"
+        return FfmpegCommand(
+            listOf(
+                "-hide_banner", "-y", "-i", input,
+            ) + stills.flatMap { listOf("-i", it.patch) } + listOf(
+                "-filter_complex", graph,
+                "-map", "[v]", "-map", "0:a?",
+                "-c:v", "libx264", "-crf", "17", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                "-c:a", "copy", "-shortest",
+            ) + tags + listOf(output),
+        )
+    }
+
+    /**
      * The filled patches in [frameDir] laid back over [input] at [crop], the
-     * sound kept as it was and [tags] written by the muxer itself.
+     * sound kept as it was and [tags] written by the muxer itself. [stills] are
+     * the clips filled once, laid over their own stretch of the same encode.
      */
     fun encodePatches(
         input: String,
@@ -54,20 +114,31 @@ object WatermarkFill {
         fps: Double,
         crop: InpaintArea.Box,
         output: String,
+        stills: List<StillPatch> = emptyList(),
         tags: List<String> = emptyList(),
-    ): FfmpegCommand = FfmpegCommand(
-        listOf(
-            "-hide_banner", "-y",
-            "-framerate", fmt("%.6f", fps), "-start_number", "1", "-i", framePattern(frameDir),
-            "-i", input,
-            "-filter_complex",
-            "[0:v]scale=${crop.width}:${crop.height}:flags=bicubic[p];" +
-                "[1:v][p]overlay=x=${crop.left}:y=${crop.top}:format=auto,format=yuv420p[v]",
-            "-map", "[v]", "-map", "1:a?",
-            "-c:v", "libx264", "-crf", "17", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-            "-c:a", "copy", "-shortest",
-        ) + tags + listOf(output),
-    )
+    ): FfmpegCommand {
+        val start = "[0:v]scale=${crop.width}:${crop.height}:flags=bicubic[p];" +
+            "[1:v][p]overlay=x=${crop.left}:y=${crop.top}:format=auto"
+        val graph = if (stills.isEmpty()) {
+            "$start[v]"
+        } else {
+            // The frames' own patches go on first, then each locked-off clip's one
+            // picture over its own stretch of the same picture.
+            "$start[b];${overStills("b", crop, stills, 2)};[s${stills.lastIndex}]format=yuv420p[v]"
+        }
+        return FfmpegCommand(
+            listOf(
+                "-hide_banner", "-y",
+                "-framerate", fmt("%.6f", fps), "-start_number", "1", "-i", framePattern(frameDir),
+                "-i", input,
+            ) + stills.flatMap { listOf("-i", it.patch) } + listOf(
+                "-filter_complex", graph,
+                "-map", "[v]", "-map", "1:a?",
+                "-c:v", "libx264", "-crf", "17", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                "-c:a", "copy", "-shortest",
+            ) + tags + listOf(output),
+        )
+    }
 
     /**
      * The filled pictures in [frameDir] written back as a video, with [input]'s

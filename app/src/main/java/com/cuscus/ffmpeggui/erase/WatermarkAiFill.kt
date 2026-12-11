@@ -3,6 +3,7 @@ package com.cuscus.ffmpeggui.erase
 import android.net.Uri
 import com.cuscus.ffmpeggui.core.engine.ExecutionResult
 import com.cuscus.ffmpeggui.core.engine.MediaProbe
+import com.cuscus.ffmpeggui.core.erase.FillPath
 import com.cuscus.ffmpeggui.core.erase.FillPlan
 import com.cuscus.ffmpeggui.core.erase.FillSupport
 import com.cuscus.ffmpeggui.core.model.Effects
@@ -60,7 +61,7 @@ class WatermarkAiFill(
         whole: Effects = Effects(),
         trimStartMs: Long = 0L,
         onNote: (String) -> Unit = {},
-        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+        onProgress: (done: Int, total: Int, path: FillPath?) -> Unit = { _, _, _ -> },
     ): Filled? = withContext(Dispatchers.IO) {
         val file = File(path)
         val uri = Uri.fromFile(file).toString()
@@ -91,7 +92,7 @@ class WatermarkAiFill(
             fps = fps,
             plan = plan,
             crop = patch.crop,
-            onProgress = { done, total, _ -> onProgress(done, total) },
+            onProgress = { done, total, slot -> onProgress(done, total, slot?.fill?.path) },
         ) { picture -> eraser.fillPatch(variant, picture, patch) }
         if (result !is ExecutionResult.Success) {
             filled.delete()

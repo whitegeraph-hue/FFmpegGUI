@@ -5,6 +5,7 @@ import com.cuscus.ffmpeggui.R
 import com.cuscus.ffmpeggui.core.engine.ConversionOutcome
 import com.cuscus.ffmpeggui.core.engine.ConversionStage
 import com.cuscus.ffmpeggui.core.engine.FailureReason
+import com.cuscus.ffmpeggui.core.erase.FillPath
 
 /** Turns engine events into user-facing text taken from the string resources. */
 class ConversionMessages(private val resources: Resources) {
@@ -42,8 +43,24 @@ class ConversionMessages(private val resources: Resources) {
         resources.getString(R.string.watermark_filled, words, still, everyFrame)
 
     /** Said while the model fills the frames in: where it is, how fast, and how long is left. */
-    fun watermarkFillProgress(done: Int, total: Int, eachMs: Long, left: String): String =
-        resources.getString(R.string.watermark_fill_progress, done, total, eachMs / 1000.0, left)
+    fun watermarkFillProgress(
+        done: Int,
+        total: Int,
+        eachMs: Long,
+        left: String,
+        path: FillPath?,
+    ): String = resources.getString(
+        R.string.watermark_fill_progress,
+        done,
+        total,
+        eachMs / 1000.0,
+        left,
+        when (path) {
+            FillPath.EVERY_FRAME -> resources.getString(R.string.watermark_fill_why_moving)
+            FillPath.STILL -> resources.getString(R.string.watermark_fill_why_still)
+            null -> ""
+        },
+    )
 
     /** Said when a speed change kept the fill from reusing one fill per clip. */
     fun watermarkFillSpeed(): String = resources.getString(R.string.watermark_fill_speed)
