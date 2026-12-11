@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import com.cuscus.ffmpeggui.conversion.ConversionMessages
+import com.cuscus.ffmpeggui.core.erase.FillPath
 import com.cuscus.ffmpeggui.core.erase.InpaintTime
 import com.cuscus.ffmpeggui.core.model.Effects
 import com.cuscus.ffmpeggui.core.model.Watermark
@@ -66,14 +67,14 @@ class WatermarkFillProofTest {
                 notes += note
                 Log.i(TAG, "NOTE $note")
             },
-            onProgress = { done, total ->
+            onProgress = { done, total, path ->
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastSaid >= 2_000L || done == total) {
                     lastSaid = now
                     val elapsed = now - startedAt
                     val each = if (done > 0) elapsed / done else 0L
                     val left = (total - done).coerceAtLeast(0) * each
-                    val line = messages.watermarkFillProgress(done, total, each, InpaintTime.words(left))
+                    val line = messages.watermarkFillProgress(done, total, each, InpaintTime.words(left), path)
                     lines += line
                     fractions += if (total > 0) done.toFloat() / total else 0f
                     Log.i(TAG, "PROGRESS $line | fraction=${if (total > 0) done.toFloat() / total else 0f}")
