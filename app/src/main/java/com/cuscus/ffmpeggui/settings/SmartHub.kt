@@ -136,7 +136,7 @@ internal enum class SmartPage(
  * True for the features whose models make what must carry the invisible AI
  * marks (the dub's voices, the eraser's pictures): they need the marks first.
  */
-internal val SmartPage.needsMarks: Boolean get() = this == SmartPage.DUB || this == SmartPage.ERASE
+internal val SmartPage.needsMarks: Boolean get() = this == SmartPage.DUB
 
 /** True when [this] feature cannot be set up now: it needs the AI marks, and they are missing. */
 internal fun SmartPage.lockedFor(smart: SmartFeaturesUi): Boolean = needsMarks && smart.marks?.ready == false

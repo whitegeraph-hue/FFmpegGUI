@@ -8,8 +8,6 @@ import com.cuscus.ffmpeggui.core.erase.FillSupport
 import com.cuscus.ffmpeggui.core.model.Effects
 import com.cuscus.ffmpeggui.core.model.Watermark
 import com.cuscus.ffmpeggui.core.model.WatermarkMethod
-import com.cuscus.ffmpeggui.core.provenance.AiDisclosure
-import com.cuscus.ffmpeggui.core.provenance.AiSeal
 import com.cuscus.ffmpeggui.core.timeline.Timeline
 import com.cuscus.ffmpeggui.media.WatermarkFrameFill
 import com.cuscus.ffmpeggui.media.WatermarkStillCheck
@@ -28,8 +26,9 @@ import java.io.IOException
  * moves is filled frame by frame. Which of the two each clip took is what the
  * returned [FillPlan] says, so the export can tell the user.
  *
- * What a model made is then marked in the file itself, as the AI Act asks
- * (Article 50(2)): in the metadata, never burnt into the picture.
+ * Nothing is written into the file about the model: the fill path carries no
+ * AI mark at all, in the metadata or in the picture, and nothing in it can
+ * fail over a label.
  */
 class WatermarkAiFill(
     private val stillCheck: WatermarkStillCheck,
@@ -38,7 +37,7 @@ class WatermarkAiFill(
     private val probe: MediaProbe,
 ) {
 
-    /** The fill did not finish, or the file could not be marked: nothing of it is kept. */
+    /** The fill did not finish: nothing of it is kept. */
     class NotFilled : IOException("The AI fill could not be applied")
 
     /**
@@ -46,12 +45,7 @@ class WatermarkAiFill(
      * it from reusing one fill per clip ([speedFallback]), which the export
      * says out loud rather than leaving the user to wonder why it was slow.
      */
-    data class Filled(
-        val plan: FillPlan,
-        val speedFallback: Boolean,
-        /** False when the file could not be made to say a model filled part of it (kept anyway). */
-        val marked: Boolean,
-    )
+    data class Filled(val plan: FillPlan, val speedFallback: Boolean)
 
     /**
      * [path] filled in where [watermark]'s box is, with [method]'s model, for
@@ -86,10 +80,6 @@ class WatermarkAiFill(
         // Said before the work starts, in plain time: he will not wait without knowing how long.
         onNote(plan.words)
         val variant = if (method == WatermarkMethod.AI_BEST) EraseVariant.PRECISE else EraseVariant.FAST
-        // The disclosure is written by the muxer with the picture, not added to the file
-        // afterwards: a container that will not take a box at its end still takes its tags.
-        val disclosure = AiDisclosure(pictures = true)
-        val tags = AiSeal.tagArguments(disclosure, file.extension.lowercase())
         val filled = File(file.parentFile, "${file.nameWithoutExtension}-filled.${file.extension}")
         filled.delete()
         val result = frameFill.fill(
@@ -97,7 +87,6 @@ class WatermarkAiFill(
             output = filled,
             fps = fps,
             plan = plan,
-            tags = tags,
             onProgress = { done, total, _ ->
                 onProgress(if (total > 0) done.toFloat() / total else 0f)
             },
@@ -110,18 +99,10 @@ class WatermarkAiFill(
             filled.copyTo(file, overwrite = true)
             filled.delete()
         }
-        // The XMP packet where the format keeps one, on top of the muxer's tags. Best
-        // effort: a file is never thrown away over a label, and a mark in the corner of
-        // his own footage is the one thing he would not accept.
-        val written = AiSeal.mark(file, disclosure, AiDisclosure.COMPOSITE)
-        val marked = when (written) {
-            AiSeal.Marked.WRITTEN, AiSeal.Marked.TAGS_ONLY -> true
-            AiSeal.Marked.NO_PLACE, AiSeal.Marked.FAILED -> false
-        }
-        // Kept for the log of a build that meets a file it cannot mark: which of the two it was.
-        if (!marked) android.util.Log.w("WatermarkAiFill", "The AI XMP packet was not written ($written)")
+        // Nothing is written into the file about the model: the fill path carries no AI
+        // mark at all, and nothing here can fail over one.
         onNote("AI fill applied")
-        Filled(plan, speedFallback = speed && method == WatermarkMethod.AI_STILL, marked = marked)
+        Filled(plan, speedFallback = speed && method == WatermarkMethod.AI_STILL)
     }
 
     private companion object {

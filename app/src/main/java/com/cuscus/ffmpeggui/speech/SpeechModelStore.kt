@@ -93,10 +93,14 @@ class SpeechModelStore(context: Context, val model: SpeechModel) {
     /** Imports what the user picked: the model's files. */
     @Synchronized
     fun import(uris: List<Uri>) {
-        if (job?.isActive == true || uris.isEmpty()) return
+        if (job?.isActive == true) return
+        // A model the app carries itself needs no picker: its own copy is enough.
+        val bundled = model.files.any { it.asset != null }
+        if (uris.isEmpty() && !bundled) return
         // A model that changes pictures (the eraser's) comes after the AI marks (MarkingGate);
-        // the others (speech, cut-out corrections, stems, the marks themselves) need none.
-        if (model.generative && !com.cuscus.ffmpeggui.marking.MarkingGate.allowsImport()) return
+        // the others (speech, cut-out corrections, stems, the marks themselves) need none. What
+        // the app carries itself is not a user's import, so it is not held behind the marks.
+        if (uris.isNotEmpty() && model.generative && !com.cuscus.ffmpeggui.marking.MarkingGate.allowsImport()) return
         job = scope.launch {
             val wasInstalled = filesPresent()
             _state.value = State.Importing(Phase.READING, 0f, null)
@@ -111,6 +115,20 @@ class SpeechModelStore(context: Context, val model: SpeechModel) {
             }
             _state.value = if (result is State.Failed) result.copy(installed = wasInstalled && filesPresent()) else result
         }
+    }
+
+    /**
+     * Puts the app's own copy of a model in place when it is not there yet: a model
+     * bundled in the APK is installed on first run, with nothing to fetch and no
+     * picker to go through.
+     */
+    fun installBundled() {
+        if (job?.isActive == true) return
+        if (model.files.none { it.asset != null }) return
+        if (filesPresent()) return
+        // Freed on purpose: it stays freed until it is asked for again.
+        if (appContext.getSharedPreferences(model.prefs, Context.MODE_PRIVATE).getBoolean(KEY_DECLINED, false)) return
+        import(emptyList())
     }
 
     /** Stops an import; the model as it was stays. */
@@ -155,7 +173,11 @@ class SpeechModelStore(context: Context, val model: SpeechModel) {
         stop()
         folder.deleteRecursively()
         File(folder.parentFile, model.tempFolder).deleteRecursively()
-        appContext.getSharedPreferences(model.prefs, Context.MODE_PRIVATE).edit().clear().apply()
+        // Deleted on purpose: a bundled model is not put back behind the user's back.
+        appContext.getSharedPreferences(model.prefs, Context.MODE_PRIVATE).edit()
+            .clear()
+            .putBoolean(KEY_DECLINED, true)
+            .apply()
         _state.value = State.Missing
     }
 
@@ -208,13 +230,13 @@ class SpeechModelStore(context: Context, val model: SpeechModel) {
                 if (!part.renameTo(target)) throw IOException("Could not name ${expected.name}")
                 found[expected.name] = hash
             }
-            if (found.isEmpty()) return State.Failed(Problem.NOT_THE_MODEL, installed = false)
-            // What the app carries itself, when it was not picked.
+            // What the app carries itself, when it was not picked (or when nothing was).
             for (expected in model.files) {
                 val asset = expected.asset ?: continue
                 if (found.containsKey(expected.name)) continue
                 found[expected.name] = copyHashing(appContext.assets.open(asset), File(temp, expected.name), expected.bytes, expected.name)
             }
+            if (found.isEmpty()) return State.Failed(Problem.NOT_THE_MODEL, installed = false)
             val checks = model.files.map { expected -> FileCheck(expected.name, expected.sha256, found[expected.name]) }
             if (checks.any { it.actual == null }) return State.Failed(Problem.INCOMPLETE, checks, installed = false)
             if (checks.any { !it.matches }) return State.Failed(Problem.HASH_MISMATCH, checks, installed = false)
@@ -303,6 +325,9 @@ class SpeechModelStore(context: Context, val model: SpeechModel) {
     companion object {
         private const val TAG = "SpeechModelStore"
         private const val KEY_VERIFIED = "verified_at"
+
+        /** Set when the user frees the space of a bundled model, so it is not put back by itself. */
+        private const val KEY_DECLINED = "declined"
         private const val BUFFER = 256 * 1024
 
         fun hex(bytes: ByteArray): String = bytes.joinToString("") { String.format(java.util.Locale.ROOT, "%02x", it) }

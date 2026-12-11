@@ -54,9 +54,6 @@ class ConversionMessages(private val resources: Resources) {
     /** The export stops: an AI fill was asked for a single picture, which the magic eraser fills. */
     fun watermarkFillPicture(): String = resources.getString(R.string.watermark_fill_picture)
 
-    /** Said when the file could not be made to say a model filled part of it: the export is kept. */
-    fun watermarkFillUnmarked(): String = resources.getString(R.string.watermark_fill_unmarked)
-
     /** The export stops: the AI fill itself could not be applied. */
     fun watermarkFillFailed(): String = resources.getString(R.string.watermark_fill_failed)
 

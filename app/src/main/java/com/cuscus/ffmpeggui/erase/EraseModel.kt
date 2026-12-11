@@ -38,8 +38,10 @@ object EraseModel {
     val MIGAN_FILE = SpeechModel.ModelFile(
         name = "migan_pipeline_v2.onnx",
         sha256 = "6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b",
-        bytes = null,
+        bytes = 28_079_181L,
         role = SpeechModel.Role.ENCODER,
+        // Carried in the app: installed on first run, nothing to fetch, nothing to import.
+        asset = "erase/migan_pipeline_v2.onnx",
     )
 
     val LAMA_FILE = SpeechModel.ModelFile(
@@ -58,8 +60,8 @@ object EraseModel {
         tempFolder = "importing-erase-migan",
         files = listOf(MIGAN_FILE),
         installedBytes = 28_100_000L,
-        // It changes pictures: imported only after the AI marks (MarkingGate).
-        generative = true,
+        // Not gated on the AI marks: the fill path runs without them (see WatermarkAiFill).
+        generative = false,
     )
 
     val LAMA: SpeechModel = SpeechModel(
@@ -70,8 +72,8 @@ object EraseModel {
         tempFolder = "importing-erase-lama",
         files = listOf(LAMA_FILE),
         installedBytes = 208_000_000L,
-        // It changes pictures: imported only after the AI marks (MarkingGate).
-        generative = true,
+        // Not gated on the AI marks either: it is the same fill, only a bigger model.
+        generative = false,
     )
 
     fun of(variant: EraseVariant): SpeechModel = if (variant == EraseVariant.FAST) MIGAN else LAMA

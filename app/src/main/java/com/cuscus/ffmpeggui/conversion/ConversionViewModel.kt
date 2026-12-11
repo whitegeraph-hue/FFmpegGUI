@@ -3326,9 +3326,6 @@ class ConversionViewModel(
                 }
                 null
             }
-            if (filled != null && !filled.marked) {
-                publishLog(logs, messages.watermarkFillUnmarked(), progress = null)
-            }
             if (filled != null && filled.speedFallback) {
                 publishLog(logs, messages.watermarkFillSpeed(), progress = null)
             }
