@@ -17,11 +17,11 @@ on:
       tag:
         description: "Existing release tag whose asset is replaced"
         required: true
-        default: "v0.3-alpha-android"
+        default: "v0.4-alpha-android"
       asset_name:
         description: "Asset file name on the release"
         required: true
-        default: "ffmpeggui-0.3-alpha.apk"
+        default: "ffmpeggui-0.4-alpha.apk"
 
 permissions:
   contents: write
