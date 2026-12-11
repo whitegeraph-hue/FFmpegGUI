@@ -3293,7 +3293,10 @@ class ConversionViewModel(
             }
             outcome = if (plan == null) {
                 publishLog(logs, messages.watermarkFillFailed(), progress = null)
-                ConversionOutcome.Failure(FailureReason.AI_MARKS_FAILED, rendered.outputPath.substringAfterLast('/'))
+                ConversionOutcome.Failure(
+                    com.cuscus.ffmpeggui.core.engine.FailureReason.AI_MARKS_FAILED,
+                    rendered.outputPath.substringAfterLast('/'),
+                )
             } else {
                 publishLog(logs, messages.watermarkFilled(plan.words, plan.stillCount, plan.frameByFrameCount), progress = null)
                 outcome
