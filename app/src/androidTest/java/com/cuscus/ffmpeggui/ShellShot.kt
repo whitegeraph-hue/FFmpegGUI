@@ -104,24 +104,27 @@ object Ui {
         return true
     }
 
-    private fun screenSize(): android.graphics.Point {
-        val dm = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics
-        return android.graphics.Point(dm.widthPixels, dm.heightPixels)
-    }
+    private fun screenSize(): android.graphics.Point = displaySize
 
     /** The height of the display itself, which a tap is measured against. */
-    fun realHeight(): Int = realScreenSize().y
+    fun realHeight(): Int = displaySize.y
 
-    private fun realScreenSize(): android.graphics.Point {
+    /**
+     * The display, not the app's window: an accessibility bound is measured from the top of
+     * the display, while the window's metrics leave the status and navigation bars out, so a
+     * row near the bottom of the screen reads as below the window's height and looks off it.
+     */
+    private val displaySize: android.graphics.Point by lazy {
         val out = StringBuilder()
         ui.executeShellCommand("wm size").use { pfd ->
             java.io.FileInputStream(pfd.fileDescriptor).use { out.append(String(it.readBytes())) }
         }
         val found = Regex("(\\d+)x(\\d+)").find(out)
-        return if (found != null) {
+        if (found != null) {
             android.graphics.Point(found.groupValues[1].toInt(), found.groupValues[2].toInt())
         } else {
-            screenSize()
+            val dm = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics
+            android.graphics.Point(dm.widthPixels, dm.heightPixels)
         }
     }
 
