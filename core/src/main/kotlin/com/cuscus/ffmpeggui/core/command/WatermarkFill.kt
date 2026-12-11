@@ -30,6 +30,46 @@ object WatermarkFill {
     )
 
     /**
+     * The frames of [input] cut to [crop] and squeezed to the model's square, in
+     * [frameDir]: the patch is all the model needs, so a whole frame is never
+     * written out and read back.
+     */
+    fun extractPatch(input: String, frameDir: String, crop: InpaintArea.Box): FfmpegCommand = FfmpegCommand(
+        listOf(
+            "-hide_banner", "-y", "-i", input,
+            "-vf", "crop=${crop.width}:${crop.height}:${crop.left}:${crop.top}," +
+                "scale=${InpaintArea.SIDE}:${InpaintArea.SIDE}:flags=bicubic",
+            "-vsync", "0", "-start_number", "1",
+            framePattern(frameDir),
+        ),
+    )
+
+    /**
+     * The filled patches in [frameDir] laid back over [input] at [crop], the
+     * sound kept as it was and [tags] written by the muxer itself.
+     */
+    fun encodePatches(
+        input: String,
+        frameDir: String,
+        fps: Double,
+        crop: InpaintArea.Box,
+        output: String,
+        tags: List<String> = emptyList(),
+    ): FfmpegCommand = FfmpegCommand(
+        listOf(
+            "-hide_banner", "-y",
+            "-framerate", fmt("%.6f", fps), "-start_number", "1", "-i", framePattern(frameDir),
+            "-i", input,
+            "-filter_complex",
+            "[0:v]scale=${crop.width}:${crop.height}:flags=bicubic[p];" +
+                "[1:v][p]overlay=x=${crop.left}:y=${crop.top}:format=auto,format=yuv420p[v]",
+            "-map", "[v]", "-map", "1:a?",
+            "-c:v", "libx264", "-crf", "17", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+            "-c:a", "copy", "-shortest",
+        ) + tags + listOf(output),
+    )
+
+    /**
      * The filled pictures in [frameDir] written back as a video, with [input]'s
      * sound kept as it was, and [tags] written by the muxer itself: what the
      * file says about itself is written with it, not added to it afterwards,

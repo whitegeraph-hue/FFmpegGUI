@@ -10,6 +10,7 @@ import com.cuscus.ffmpeggui.core.engine.FfmpegExecutor
 import com.cuscus.ffmpeggui.core.erase.ClipFillSlot
 import com.cuscus.ffmpeggui.core.erase.FillPath
 import com.cuscus.ffmpeggui.core.erase.FillPlan
+import com.cuscus.ffmpeggui.core.erase.InpaintArea
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -18,8 +19,10 @@ import java.io.IOException
  * Fills a clip in with a model, frame by frame or once, and writes the video
  * back with its sound.
  *
- * The frames are taken out as pictures, handed to [fill] one at a time (which
- * is where the app's inpainting engine runs), written back, and encoded. A
+ * The frames are taken out as the model's square around the box only ([crop]),
+ * handed to [fill] one at a time (which is where the app's inpainting engine
+ * runs), written back, and laid over the original at the end: a whole frame is
+ * never written out and read back, which is what the pictures cost. A
  * clip the plan fills once ([FillPath.STILL]) is filled on its first frame and
  * that same picture is used for the rest of the clip, which is what a
  * locked-off shot is: the same thing behind the mark in every frame.
@@ -45,6 +48,7 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
         output: File,
         fps: Double,
         plan: FillPlan,
+        crop: InpaintArea.Box,
         tags: List<String> = emptyList(),
         onProgress: (done: Int, total: Int, slot: ClipFillSlot?) -> Unit = { _, _, _ -> },
         fill: suspend (Bitmap) -> Bitmap,
@@ -57,7 +61,7 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
         output.parentFile?.mkdirs()
         output.delete()
         try {
-            val extracted = executor.execute(WatermarkFill.extract(input, frames.absolutePath)) { }
+            val extracted = executor.execute(WatermarkFill.extractPatch(input, frames.absolutePath, crop)) { }
             if (extracted !is ExecutionResult.Success) return extracted
             val pictures = frames.listFiles { file -> file.name.endsWith(".png") }
                 ?.sortedBy { it.name } ?: emptyList()
@@ -87,7 +91,7 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
                 kept.clear()
             }
             return executor.execute(
-                WatermarkFill.encode(input, frames.absolutePath, fps, output.absolutePath, tags),
+                WatermarkFill.encodePatches(input, frames.absolutePath, fps, crop, output.absolutePath, tags),
             ) { }
         } finally {
             work.deleteRecursively()
