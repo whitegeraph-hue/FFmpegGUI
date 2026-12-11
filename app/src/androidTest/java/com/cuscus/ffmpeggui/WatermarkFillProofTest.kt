@@ -36,6 +36,15 @@ class WatermarkFillProofTest {
         testAssets.open("ci-test-video.mp4").use { src -> input.outputStream().use { src.copyTo(it) } }
         Log.i(TAG, "INPUT bytes=${input.length()}")
 
+        // The model the fill needs, put where the app keeps it: the same file the
+        // app's own download installs, from this test's assets, hash checked below.
+        val model = File(File(context.filesDir, "erase/migan"), "migan_pipeline_v2.onnx")
+        if (!model.isFile) {
+            model.parentFile?.mkdirs()
+            testAssets.open("migan_pipeline_v2.onnx").use { src -> model.outputStream().use { src.copyTo(it) } }
+        }
+        Log.i(TAG, "MODEL bytes=${model.length()} path=${model.absolutePath}")
+
         val messages = ConversionMessages(context.resources)
         val timeline = Timeline(listOf(Clip(id = "c0", sourceId = "s0", startMs = 0L, endMs = 3_000L)))
         val watermark = Watermark(left = 0.60f, top = 0.05f, width = 0.25f, height = 0.15f, method = WatermarkMethod.AI_FAST)

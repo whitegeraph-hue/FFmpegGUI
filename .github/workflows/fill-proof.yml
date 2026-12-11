@@ -40,6 +40,12 @@ jobs:
       - name: Fetch the pinned FFmpeg runtime
         run: bash scripts/fetch-ffmpeg-kit-next.sh
 
+      - name: Put the model in the test APK
+        run: |
+          mkdir -p app/src/androidTest/assets
+          git show 59ae50c17125eca8c39d9a3603c447e02fd6d679:app/src/main/assets/erase/migan_pipeline_v2.onnx > app/src/androidTest/assets/migan_pipeline_v2.onnx
+          sha256sum app/src/androidTest/assets/migan_pipeline_v2.onnx
+
       - name: Build the app and the test APK
         run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
 
@@ -63,13 +69,6 @@ jobs:
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             git show 59ae50c17125eca8c39d9a3603c447e02fd6d679:app/src/main/assets/erase/migan_pipeline_v2.onnx > "$RUNNER_TEMP/migan.onnx"
             sha256sum "$RUNNER_TEMP/migan.onnx"
-            adb root || true
-            sleep 6
-            adb shell mkdir -p /data/data/com.cuscus.ffmpeggui/files/erase/migan
-            adb push "$RUNNER_TEMP/migan.onnx" /data/data/com.cuscus.ffmpeggui/files/erase/migan/migan_pipeline_v2.onnx
-            UIDGID=$(adb shell stat -c '%u:%g' /data/data/com.cuscus.ffmpeggui | tr -d '\r')
-            adb shell chown -R "$UIDGID" /data/data/com.cuscus.ffmpeggui/files/erase
-            adb shell ls -l /data/data/com.cuscus.ffmpeggui/files/erase/migan/
             adb shell am instrument -w -e class com.cuscus.ffmpeggui.WatermarkFillProofTest com.cuscus.ffmpeggui.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/instrument.txt"
             adb logcat -d -s WMFILL | tee "$RUNNER_TEMP/wmfill.txt" || true
 
