@@ -60,7 +60,9 @@ jobs:
         run: |
           # pipefail: a build that fails behind the tee must fail the step.
           set -o pipefail
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace 2>&1 | tee build.log
+          # The plugin portal drops out now and then; one retry turns that into a delay.
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace 2>&1 | tee build.log \
+            || { sleep 30; ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace 2>&1 | tee -a build.log; }
 
       - name: Keep the build log when it fails
         if: failure()
