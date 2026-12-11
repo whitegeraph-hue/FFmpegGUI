@@ -1,10 +1,12 @@
 package com.cuscus.ffmpeggui
 
+import android.accessibilityservice.AccessibilityService
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Log
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -13,14 +15,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /*
- * The four screens a person would show someone: the editor with a clip loaded, a
- * timeline with several clips and a cut, the effects panel, and the export sheet.
+ * The four screens a person would show someone, one picture each: the editor with a
+ * clip loaded, the Remove watermark tool with a box placed and its two ways of taking
+ * the mark away, the timeline with several clips and a cut, and the export sheet.
  *
  * These are pictures for the eye, not measurements, so nothing here is timed. The one
  * thing the test does set is the debug dashboard: the pink bubble only exists in a
  * build that can be debugged, and a picture of the app as it ships should not have it.
  * Clearing the debuggable flag before the activity starts makes the app take its
  * release path, which is what the delivered build does.
+ *
+ * A screen that will not open is logged and left out rather than photographed as the
+ * wrong screen: the shot is only taken once the screen says it is the one asked for.
  */
 class ShowcaseScreensTest {
 
@@ -50,6 +56,23 @@ class ShowcaseScreensTest {
         error("the clip was never probed")
     }
 
+    /**
+     * Brings the tool labelled [label] into the tool row and opens it, then waits for
+     * [panelSays] so that a tap that landed on the wrong thing is not taken for a panel.
+     * The row is scrolled by swiping at [rowY], the height of the row while it still
+     * held [anchor]: once the row has moved, the anchor is off the screen.
+     */
+    private fun openTool(label: String, panelSays: String, rowY: Int, anchor: String): Boolean {
+        repeat(40) {
+            if (Ui.clickOnScreen(label) && Ui.waitFor(panelSays, 6_000)) return true
+            // The row may have moved under the finger: keep swiping from the anchor's height.
+            val y = Ui.centerYOnScreen(anchor) ?: rowY
+            Ui.swipeLeftAt(y)
+            Thread.sleep(450)
+        }
+        return false
+    }
+
     @Test
     fun theFourScreens() {
         // The dashboard is for a debuggable build only; the delivered one does not have it.
@@ -75,31 +98,47 @@ class ShowcaseScreensTest {
             Thread.sleep(4_000)
             ShellShot.take("showcase-1-editor")
 
+            // Three clips out of the one, so the timeline has cuts in it to show.
             lateinit var vm: ConversionViewModel
             scenario.onActivity { vm = ViewModelProvider(it, ConversionViewModel.Factory)[ConversionViewModel::class.java] }
             waitForVm { vm }
             instrumentation.runOnMainSync { runCatching { vm.splitClipAt(3_000) } }
             instrumentation.runOnMainSync { runCatching { vm.splitClipAt(2_000) } }
             Thread.sleep(2_500)
-            ShellShot.take("showcase-2-timeline")
+            ShellShot.take("showcase-3-timeline")
 
-            // The export sheet first, straight from the editor: a sheet that is open
-            // covers the screen, so leaving it for last would need a way out of it that
-            // this test does not have.
-            if (!Ui.click("Export")) Ui.clickScrolling("Export")
+            // The Remove watermark tool, with a box on the frame: the app's own placement,
+            // which is where a logo usually sits. The panel is only photographed once its
+            // method choice is on screen, so a picture of some other screen never goes out
+            // under this name.
+            val rowY = Ui.centerYOnScreen("Split")
+            var panelOpen = false
+            if (rowY == null) {
+                Log.w("CI-SHOWCASE", "no tool row on screen: the watermark panel was not opened")
+            } else {
+                panelOpen = openTool("Remove watermark", "Put a box over the logo", rowY, "Split")
+            }
+            if (panelOpen) {
+                val boxed = Ui.click("Put a box over the logo")
+                val chose = boxed && Ui.waitFor("How it goes", 15_000)
+                Log.i("CI-SHOWCASE", "watermark panel open=$panelOpen box=$boxed methodChoice=$chose")
+                if (chose) {
+                    Thread.sleep(2_500)
+                    ShellShot.take("showcase-2-watermark")
+                } else {
+                    Log.w("CI-SHOWCASE", "the box or the method choice never showed: no watermark picture")
+                }
+                if (!Ui.click("Done")) {
+                    instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                }
+                Thread.sleep(2_000)
+            }
+
+            // The export sheet last: an open sheet covers the screen, so there is no way
+            // back to the editor that this test does not have to invent.
+            if (!Ui.clickOnScreen("Export")) Ui.clickScrolling("Export")
             Thread.sleep(3_000)
-            ShellShot.take("showcase-3-export")
-
-            // Back out of the sheet, then open the effect lane. A panel that did not
-            // open is worth saying out loud rather than photographing the same screen
-            // twice: the label check below is what tells the two apart.
-            instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
-            Thread.sleep(2_000)
-            val effectOpened = Ui.click("+ Effect")
-            Thread.sleep(2_500)
-            val labels = Ui.texts()
-            android.util.Log.i("CI-SHOWCASE", "effect lane clicked=$effectOpened, labels now: " + labels.take(20))
-            ShellShot.take("showcase-4-effects")
+            ShellShot.take("showcase-4-export")
         }
     }
 }

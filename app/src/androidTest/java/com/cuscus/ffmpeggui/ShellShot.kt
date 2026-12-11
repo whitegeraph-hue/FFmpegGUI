@@ -97,6 +97,47 @@ object Ui {
         return true
     }
 
+    private fun screenSize(): android.graphics.Point {
+        val dm = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics
+        return android.graphics.Point(dm.widthPixels, dm.heightPixels)
+    }
+
+    private fun boundsOf(text: String): android.graphics.Rect? {
+        val node = find(text) ?: return null
+        val r = android.graphics.Rect().also { node.getBoundsInScreen(it) }
+        return r.takeUnless { it.isEmpty }
+    }
+
+    /**
+     * Whether [text] sits on the screen now. A tool row keeps the items scrolled out of
+     * sight in the accessibility tree, and a tap at one of their middles would land on
+     * something else entirely.
+     */
+    fun onScreen(text: String): Boolean {
+        val r = boundsOf(text) ?: return false
+        val size = screenSize()
+        return r.centerX() in 0..size.x && r.centerY() in 0..size.y
+    }
+
+    /** Clicks [text] only when it is on the screen now. */
+    fun clickOnScreen(text: String): Boolean = onScreen(text) && click(text)
+
+    /** The height of the middle of the on-screen node showing [text], for a swipe along its row. */
+    fun centerYOnScreen(text: String): Int? {
+        if (!onScreen(text)) return null
+        return boundsOf(text)?.centerY()
+    }
+
+    /** Swipes left across the row at [y], as a finger would, to bring its later items into view. */
+    fun swipeLeftAt(y: Int) {
+        val size = screenSize()
+        val from = (size.x * 0.88f).toInt()
+        val to = (size.x * 0.12f).toInt()
+        ui.executeShellCommand("input swipe $from $y $to $y 300").use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        }
+    }
+
     /** Clicks [text], swiping the tool strip left a few times to bring it in view. */
     fun clickScrolling(text: String): Boolean {
         repeat(15) {
