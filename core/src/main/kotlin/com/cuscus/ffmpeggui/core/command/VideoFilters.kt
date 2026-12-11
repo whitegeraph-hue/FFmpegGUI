@@ -126,8 +126,10 @@ internal class VideoFilters(private val fonts: FontProvider) {
         outputDurationSeconds: Double?,
         /** The height of the frame the captions land on (0: not known), for their outline, shadow and box. */
         frameHeight: Int = 0,
+        /** The size of the frame the export writes (see CommandBuilder.wholeFrameSize): the watermark box is measured in it. */
+        frameSize: Pair<Int, Int> = 0 to 0,
     ): List<String> =
-        wholeBefore(request, paths) + wholeCaptions(request, frameHeight).sortedBy { it.first }.map { it.second } + wholeAfter(request, outputDurationSeconds)
+        wholeBefore(request, paths, frameSize) + wholeCaptions(request, frameHeight).sortedBy { it.first }.map { it.second } + wholeAfter(request, outputDurationSeconds)
 
     /** The captions of the whole video (with text), each with its layer, timed on the exported video. */
     fun wholeCaptions(request: ConversionRequest, frameHeight: Int = 0): List<Pair<Int, String>> =
@@ -150,6 +152,8 @@ internal class VideoFilters(private val fonts: FontProvider) {
     fun wholeBefore(
         request: ConversionRequest,
         paths: MediaPaths,
+        /** The size of the frame the export writes: what the watermark box's fractions are measured against. */
+        frameSize: Pair<Int, Int> = 0 to 0,
     ): List<String> {
         val filters = mutableListOf<String>()
         val effects = request.effects
@@ -184,6 +188,13 @@ internal class VideoFilters(private val fonts: FontProvider) {
             isGif -> if (gif.width > 0) filters += "scale=w='min(iw,${gif.width})':h=-1:flags=lanczos"
             request.encoding.resolution != Resolution.ORIGINAL ->
                 filters += "scale=-2:${request.encoding.resolution.height}"
+        }
+
+        // The watermark box, on the frame as it is exported: after the canvas and the
+        // output size, so that the fractions drawn on the preview land where they were
+        // drawn (and follow the canvas rather than the footage).
+        request.effects.watermark?.let { watermark ->
+            watermarkFilter(watermark, frameSize.first, frameSize.second)?.let { filters += it }
         }
 
         filters += color(effects.color)

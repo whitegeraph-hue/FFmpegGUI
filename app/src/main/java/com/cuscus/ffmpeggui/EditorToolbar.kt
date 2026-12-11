@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.BrandingWatermark
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ViewWeek
 import androidx.compose.material.icons.rounded.Animation
@@ -210,6 +211,8 @@ enum class EditorTool(@StringRes val labelRes: Int, val icon: ImageVector, val f
     HDR(R.string.tool_hdr, Icons.Rounded.HdrOn, ToolFamily.PICTURE),
     // The whole video steadied (vid.stab, two passes of the export).
     STABILIZE(R.string.tool_stabilize, Icons.Rounded.CenterFocusStrong, ToolFamily.PICTURE),
+    // A box over a logo, taken away: filled in from the picture around it, or blurred over.
+    WATERMARK(R.string.tool_watermark, Icons.Rounded.BrandingWatermark, ToolFamily.PICTURE),
     // The sound's denoise (anlmdn), for a clip or the whole video, heard before and after.
     AUDIO_DENOISE(R.string.tool_audio_denoise, Icons.Rounded.Waves, ToolFamily.SOUND),
     TRANSFORM(R.string.tool_transform, Icons.Rounded.CropRotate, ToolFamily.PICTURE),

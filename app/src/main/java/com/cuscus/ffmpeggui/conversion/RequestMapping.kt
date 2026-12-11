@@ -162,8 +162,10 @@ private fun ConversionSettings.toRequestOf(
         resolution = resolution,
         framerate = framerate,
         quality = qualityLevel,
-        // A follow crop is a filter: while one is set the video has to be encoded.
-        streamCopy = useStreamCopy && followCrop == null,
+        // A follow crop and a watermark box are filters: while one is set the
+        // video has to be encoded, or the export would carry them away with the
+        // copied stream.
+        streamCopy = useStreamCopy && followCrop == null && wholeEffects.watermark == null,
         keepHdr = keepHdr,
         audio = audioEncoding,
         gif = gif,

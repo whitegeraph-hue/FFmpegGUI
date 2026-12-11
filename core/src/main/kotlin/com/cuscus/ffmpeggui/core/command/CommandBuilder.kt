@@ -99,7 +99,9 @@ class CommandBuilder(fonts: FontProvider) {
             is FrameExtraction.Sequence -> frameSequence(extraction, request, paths)
             FrameExtraction.Disabled ->
                 // A still has no stream to copy: with one in the sequence everything is encoded.
-                if (request.encoding.streamCopy && request.sources.none { it.isStill }) {
+                // A watermark box is a filter as well, and no filter runs on a copied stream:
+                // rather than hand over a file with the mark still on it, the video is encoded.
+                if (request.encoding.streamCopy && request.sources.none { it.isStill } && request.effects.watermark == null) {
                     streamCopy(request, paths)
                 } else {
                     transcode(request, paths, pass)
@@ -367,9 +369,11 @@ class CommandBuilder(fonts: FontProvider) {
         val hdrLook = if (format.hasVideo) hdrLookFilters(request, paths) else emptyList()
         // The height the captions are drawn at, for their outline, shadow and box in pixels.
         val captionHeight = if (format.hasVideo) wholeFrameSize(request).second else 0
-        val videoChain = if (format.hasVideo) videoFilters.wholeChain(request, paths, outputSeconds, captionHeight) + hdrLook else emptyList()
+        // The frame the export writes: the watermark box's fractions are measured in it.
+        val frameSize = if (format.hasVideo) wholeFrameSize(request) else 0 to 0
+        val videoChain = if (format.hasVideo) videoFilters.wholeChain(request, paths, outputSeconds, captionHeight, frameSize) + hdrLook else emptyList()
         // With pictures the captions are stacked among them, between these two parts.
-        val videoBefore = if (format.hasVideo) videoFilters.wholeBefore(request, paths) else emptyList()
+        val videoBefore = if (format.hasVideo) videoFilters.wholeBefore(request, paths, frameSize) else emptyList()
         val videoCaptions = if (format.hasVideo) videoFilters.wholeCaptions(request, captionHeight) else emptyList()
         val videoAfter = if (format.hasVideo) videoFilters.wholeAfter(request, outputSeconds) + hdrLook else emptyList()
         val videoTail = when {

@@ -1,0 +1,167 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
+package com.cuscus.ffmpeggui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.BrandingWatermark
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FormatColorFill
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.cuscus.ffmpeggui.core.model.Watermark
+import com.cuscus.ffmpeggui.core.model.WatermarkMethod
+import com.cuscus.ffmpeggui.ui.expressive.OptionTileRow
+import com.cuscus.ffmpeggui.ui.expressive.PanelCard
+import com.cuscus.ffmpeggui.ui.expressive.PanelHint
+import com.cuscus.ffmpeggui.ui.expressive.TileOption
+import com.cuscus.ffmpeggui.ui.expressive.ValueSlider
+import kotlin.math.roundToInt
+
+/*
+ * The Remove watermark tool: a box over the logo, drawn on the preview, and
+ * how what is under it goes.
+ *
+ * The box itself is dragged on the video (see PreviewContainer's watermarkBox),
+ * so what is framed here is the export's own frame: the same fractions reach
+ * the filter. This panel only picks the method and says what each one is good
+ * at; the box is there to be seen while it is moved.
+ */
+
+/** A change of the watermark, as one undo step per [String] key (null: a step of its own). */
+internal typealias WatermarkChange = (String?, (Watermark?) -> Watermark?) -> Unit
+
+@Composable
+internal fun WatermarkPanel(
+    watermark: Watermark?,
+    onChange: WatermarkChange,
+    enabled: Boolean,
+) {
+    val motion = MaterialTheme.motionScheme
+    val haptic = LocalHapticFeedback.current
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+    ) {
+        if (watermark == null) {
+            PanelCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.BrandingWatermark,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(28.dp),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = stringResource(R.string.watermark_title),
+                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        PanelHint(stringResource(R.string.watermark_empty_hint))
+                    }
+                }
+                Button(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        onChange(null) { Watermark() }
+                    },
+                    enabled = enabled,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.watermark_add_box), style = MaterialTheme.typography.labelLargeEmphasized)
+                }
+            }
+            return@Column
+        }
+
+        PanelCard {
+            Text(
+                text = stringResource(R.string.watermark_how),
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            OptionTileRow(
+                options = listOf(
+                    TileOption(WatermarkMethod.FILL, stringResource(R.string.watermark_fill), Icons.Rounded.FormatColorFill),
+                    TileOption(WatermarkMethod.BLUR, stringResource(R.string.watermark_blur), Icons.Rounded.BlurOn),
+                ),
+                selected = watermark.method,
+                onSelect = { method -> onChange(null) { it?.copy(method = method) } },
+                enabled = enabled,
+            )
+            AnimatedVisibility(
+                visible = watermark.method == WatermarkMethod.BLUR,
+                enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+            ) {
+                ValueSlider(
+                    label = stringResource(R.string.watermark_strength),
+                    valueText = stringResource(R.string.watermark_strength_value, (watermark.blurStrength * 100).roundToInt()),
+                    value = watermark.blurStrength,
+                    onValueChange = { value -> onChange("blurStrength") { it?.copy(blurStrength = value) } },
+                    valueRange = 0f..1f,
+                    icon = Icons.Rounded.BlurOn,
+                    defaultValue = 0.5f,
+                    startLabel = stringResource(R.string.watermark_strength_low),
+                    endLabel = stringResource(R.string.watermark_strength_high),
+                    enabled = enabled,
+                )
+            }
+            PanelHint(
+                stringResource(
+                    if (watermark.method == WatermarkMethod.FILL) {
+                        R.string.watermark_fill_hint
+                    } else {
+                        R.string.watermark_blur_hint
+                    },
+                ),
+            )
+            Button(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    onChange(null) { null }
+                },
+                enabled = enabled,
+                shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.filledTonalButtonColors(),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.watermark_clear), style = MaterialTheme.typography.labelLargeEmphasized)
+            }
+        }
+        PanelHint(stringResource(R.string.watermark_drag_hint))
+        PanelHint(stringResource(R.string.watermark_expect))
+    }
+}

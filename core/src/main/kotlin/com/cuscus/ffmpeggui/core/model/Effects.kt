@@ -83,6 +83,12 @@ data class Effects(
      * an MP4 or MKV; null leaves it SDR.
      */
     val hdrLook: Float? = null,
+    /**
+     * A box over the video where a logo or another mark is taken away (see
+     * [Watermark]): filled in from around it, or blurred over. On the whole
+     * video only, after its canvas, so the box is where it is seen.
+     */
+    val watermark: Watermark? = null,
 ) {
     /** True when the picture is enlarged at some moment (by [zoom] or by keyframes). */
     val reframes: Boolean

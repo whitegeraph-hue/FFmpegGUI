@@ -264,6 +264,13 @@ fun PreviewContainer(
     cropAspect: CropAspect,
     onCropChange: (CropRect) -> Unit,
     /**
+     * The box the watermark is taken away from, as fractions of the output
+     * frame, drawn over it to be dragged; null when the tool is closed. It is
+     * measured on the frame the export writes, so it lands where it is drawn.
+     */
+    watermarkBox: CropRect? = null,
+    onWatermarkChange: (CropRect) -> Unit = {},
+    /**
      * The video is picked up (tapped, or the Canvas tool is open): it is outlined
      * and moved on its canvas by hand, each move handed to [onPlacementChange].
      */
@@ -915,6 +922,23 @@ fun PreviewContainer(
                             },
                             modifier = Modifier.fillMaxSize(),
                             onHeldChange = { cropHeld = it },
+                        )
+                    }
+                    // The watermark box, on the frame as it is exported: the same
+                    // fractions reach delogo, so what is framed here is what goes.
+                    if (!cropOverlayShown && watermarkBox != null) {
+                        CropOverlay(
+                            cropRect = Rect(
+                                watermarkBox.left,
+                                watermarkBox.top,
+                                watermarkBox.left + watermarkBox.width,
+                                watermarkBox.top + watermarkBox.height,
+                            ),
+                            freeform = true,
+                            onCropRectChange = { changed ->
+                                onWatermarkChange(CropRect(changed.left, changed.top, changed.width, changed.height))
+                            },
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
                 }
