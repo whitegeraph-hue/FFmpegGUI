@@ -139,18 +139,34 @@ object Ui {
     fun centerYOnScreen(text: String): Int? = onScreenNode(text)?.let { boundsOf(it).centerY() }
 
     /**
-     * Drags the row at [y] a little way to the left, as a finger would, so that the row
-     * moves about half a screen and nothing is flung past unseen. [fraction] of the screen
-     * width is the distance dragged; the drag is slow so that it does not carry on after
-     * the finger lifts.
+     * Scrolls the lowest sideways-scrolling row on the screen — the tool row, under the
+     * timeline — one page along through the tree, and waits for it to come to rest, so
+     * that the next scroll does not start from a page still moving. [backwards] walks the
+     * row the other way. Returns whether the row moved.
      */
-    fun dragRowLeft(y: Int, fraction: Float = 0.45f) {
+    fun scrollToolRow(backwards: Boolean = false): Boolean {
         val size = screenSize()
-        val from = (size.x * 0.85f).toInt()
-        val to = (size.x * (0.85f - fraction)).toInt()
-        ui.executeShellCommand("input swipe $from $y $to $y 900").use { pfd ->
-            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        val rows = all().filter { node ->
+            if (!node.isScrollable) return@filter false
+            val r = boundsOf(node)
+            r.width() > r.height() * 2 && r.height() in 20..(size.y / 3)
         }
+        val row = rows.maxByOrNull { boundsOf(it).bottom } ?: return false
+        val action = if (backwards) {
+            android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        } else {
+            android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        }
+        var previous = texts()
+        if (!row.performAction(action)) return false
+        val end = System.currentTimeMillis() + 4_000
+        while (System.currentTimeMillis() < end) {
+            Thread.sleep(300)
+            val now = texts()
+            if (now == previous) break
+            previous = now
+        }
+        return true
     }
 
     /** The labels of the nodes whose middle sits in the band around [y], for saying what a row shows now. */

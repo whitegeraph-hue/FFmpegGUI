@@ -62,12 +62,22 @@ class ShowcaseScreensTest {
      * The row is scrolled by swiping at [rowY], the height of the row while it still
      * held [anchor]: once the row has moved, the anchor is off the screen.
      */
-    private fun openTool(label: String, panelSays: String, rowY: Int): Boolean {
-        repeat(25) {
-            if (Ui.clickOnScreen(label) && Ui.waitFor(panelSays, 6_000)) return true
-            Ui.dragRowLeft(rowY)
-            Thread.sleep(900)
-            Log.i("CI-SHOWCASE", "drag $it at y=$rowY, row now: " + Ui.labelsAt(rowY))
+    private fun openTool(labels: List<String>, panelSays: String, rowY: Int): Boolean {
+        // Forward to the end of the row, then back to its start: whichever way a page of
+        // the row is reached, one of the two passes has it on the screen when it is checked.
+        val passes = listOf(false, false, false, false, false, false, false, true, true, true, true, true, true, true)
+        for ((step, backwards) in passes.withIndex()) {
+            for (label in labels) {
+                if (Ui.clickOnScreen(label) && Ui.waitFor(panelSays, 6_000)) return true
+            }
+            val moved = Ui.scrollToolRow(backwards)
+            Thread.sleep(700)
+            Log.i("CI-SHOWCASE", "step $step back=$backwards moved=$moved, row: " + Ui.labelsAt(rowY))
+            if (!moved) {
+                // Nothing scrollable in the tree: a finger in the row is all that is left.
+                Ui.swipeLeftAt(rowY)
+                Thread.sleep(900)
+            }
         }
         return false
     }
@@ -112,9 +122,9 @@ class ShowcaseScreensTest {
             // under this name.
             // The tool row is the last thing above the navigation bar; the height is only
             // the fallback for a tree that would not scroll the row itself.
-            val rowY = context.resources.displayMetrics.heightPixels - 300
+            val rowY = (context.resources.displayMetrics.heightPixels * 0.95f).toInt()
             Log.i("CI-SHOWCASE", "tool row fallback y=$rowY, labels now: " + Ui.texts().take(25))
-            val panelOpen = openTool("Remove", "Put a box", rowY)
+            val panelOpen = openTool(listOf("Remove watermark", "Remove", "atermark", "Watermark"), "Put a box", rowY)
             if (!panelOpen) {
                 Log.w("CI-SHOWCASE", "the watermark tool never opened; labels now: " + Ui.texts().take(40))
             }
