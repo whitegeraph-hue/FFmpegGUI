@@ -939,6 +939,12 @@ fun PreviewContainer(
                                 onWatermarkChange(CropRect(changed.left, changed.top, changed.width, changed.height))
                             },
                             modifier = Modifier.fillMaxSize(),
+                            // A logo is often far smaller than a crop: this box goes down to
+                            // about 8dp on the preview, where a finger can still hold it, and
+                            // the filter takes it from there (about eight pixels across a
+                            // 1280 wide frame, see Watermark.MIN_SIDE).
+                            minShare = 0.008f,
+                            minSideDp = 8.dp,
                         )
                     }
                 }

@@ -205,4 +205,40 @@ class WatermarkTest {
     fun `a project without a box reads none`() {
         assertNull(ModelJson.effects(ModelJson.write(Effects.NONE)).watermark)
     }
+
+    @Test
+    fun `a box drawn small still reaches the filter, in whole chroma pairs`() {
+        // A logo is often much smaller than a crop: eight thousandths of the frame
+        // is about ten pixels across, and must not be refused.
+        val small = Watermark(left = 0.4f, top = 0.4f, width = 0.008f, height = 0.008f)
+        val box = small.boxIn(1280, 720)!!
+        assertTrue(box.width >= MIN_BOX_PIXELS)
+        assertTrue(box.height >= MIN_BOX_PIXELS)
+        assertEquals(0, box.width % 2)
+        assertEquals(0, box.height % 2)
+        val filter = watermarkFilter(small, 1280, 720)!!
+        assertTrue(filter.startsWith("delogo="))
+        assertTrue(filter.contains("w=${box.width}") && filter.contains("h=${box.height}"))
+    }
+
+    @Test
+    fun `an odd size is rounded up, never down, and stays inside the frame`() {
+        val odd = Watermark(left = 0f, top = 0f, width = 0.0079f, height = 0.0079f)
+        val box = odd.boxIn(1013, 577)!!
+        assertEquals(0, box.width % 2)
+        assertEquals(0, box.height % 2)
+        assertTrue(box.width >= MIN_BOX_PIXELS && box.height >= MIN_BOX_PIXELS)
+        assertTrue(box.x + box.width <= 1013)
+        assertTrue(box.y + box.height <= 577)
+    }
+
+    @Test
+    fun `the smallest box is a few pixels, not a share of the picture`() {
+        val nothing = Watermark(left = 0.5f, top = 0.5f, width = 0f, height = 0f)
+        val box = nothing.boxIn(1280, 720)!!
+        assertTrue(box.width >= MIN_BOX_PIXELS)
+        assertTrue(box.height >= MIN_BOX_PIXELS)
+        // And the model's own box for the same setting is a real one.
+        assertTrue(nothing.pixels(1280, 720)!!.width >= MIN_BOX_PIXELS)
+    }
 }
