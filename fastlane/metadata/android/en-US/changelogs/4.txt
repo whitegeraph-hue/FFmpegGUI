@@ -1,0 +1,6 @@
+* The preview no longer rewinds itself
+* Badge says when the preview is behind
+* Remove watermark: Fill or Blur
+* Fill reads the picture around the mark
+* Blur covers it, for busy backgrounds
+* The box stays in the project
