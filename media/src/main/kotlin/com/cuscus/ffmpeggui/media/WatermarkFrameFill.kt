@@ -71,19 +71,38 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
             try {
                 pictures.forEachIndexed { index, picture ->
                     val slot = WatermarkFill.slotAt(index, fps, plan.slots)
-                    val source = BitmapFactory.decodeFile(picture.absolutePath) ?: return@forEachIndexed
-                    val cached = slot?.let { kept[it.clipId] }
-                    val filled = when {
-                        slot == null -> null
-                        slot.fill.path == FillPath.STILL ->
-                            cached ?: fill(source).also { kept[slot.clipId] = it }
-                        else -> fill(source)
+                    val source = BitmapFactory.decodeFile(picture.absolutePath)
+                    if (source == null) {
+                        onProgress(index + 1, pictures.size, slot)
+                        return@forEachIndexed
                     }
-                    if (filled != null) {
-                        write(filled, picture)
-                        if (filled !== source && filled !== cached) filled.recycle()
+                    try {
+                        val keptFill = slot?.let { kept[it.clipId] }
+                        when {
+                            slot == null -> Unit
+                            // A locked-off shot: the one fill made on the clip's first
+                            // frame, laid on every frame of it.
+                            keptFill != null -> write(keptFill, picture)
+                            slot.fill.path == FillPath.STILL -> {
+                                val filled = fill(source)
+                                // Kept for the clip's other frames, so it is copied out
+                                // of this frame's picture before that one is let go: the
+                                // fill changes the patch it is given, in place.
+                                val keep = filled.copy(Bitmap.Config.ARGB_8888, false)
+                                    ?: throw Unwritable()
+                                kept[slot.clipId] = keep
+                                write(keep, picture)
+                                if (filled !== source) filled.recycle()
+                            }
+                            else -> {
+                                val filled = fill(source)
+                                write(filled, picture)
+                                if (filled !== source) filled.recycle()
+                            }
+                        }
+                    } finally {
+                        source.recycle()
                     }
-                    source.recycle()
                     onProgress(index + 1, pictures.size, slot)
                 }
             } finally {
