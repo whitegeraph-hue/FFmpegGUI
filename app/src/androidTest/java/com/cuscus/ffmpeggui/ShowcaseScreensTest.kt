@@ -62,13 +62,12 @@ class ShowcaseScreensTest {
      * The row is scrolled by swiping at [rowY], the height of the row while it still
      * held [anchor]: once the row has moved, the anchor is off the screen.
      */
-    private fun openTool(label: String, panelSays: String, rowY: Int, anchor: String): Boolean {
-        repeat(40) {
-            if (Ui.clickOnScreen(label) && Ui.waitFor(panelSays, 6_000)) return true
-            // The row may have moved under the finger: keep swiping from the anchor's height.
-            val y = Ui.centerYOnScreen(anchor) ?: rowY
-            Ui.swipeLeftAt(y)
-            Thread.sleep(450)
+    private fun openTool(label: String, panelSays: String, rowY: Int): Boolean {
+        repeat(30) {
+            if (Ui.clickOnScreen(label) && Ui.waitFor(panelSays, 5_000)) return true
+            // Through the tree first: a finger at a guessed height lands in the timeline.
+            if (!Ui.scrollToolRow()) Ui.swipeLeftAt(rowY)
+            Thread.sleep(500)
         }
         return false
     }
@@ -111,16 +110,11 @@ class ShowcaseScreensTest {
             // which is where a logo usually sits. The panel is only photographed once its
             // method choice is on screen, so a picture of some other screen never goes out
             // under this name.
-            var rowY: Int? = null
-            for (label in listOf("Split", "Freeze", "Trim", "Pause cuts", "Scenes", "Beats")) {
-                if (rowY == null) rowY = Ui.centerYOnScreen(label)
-            }
-            // The tool row is the last thing above the navigation bar, on a phone with the
-            // timeline open: a fallback only for a tree that named none of its tools.
-            if (rowY == null) rowY = (context.resources.displayMetrics.heightPixels * 0.86f).toInt()
-            Log.i("CI-SHOWCASE", "tool row at y=$rowY, labels now: " + Ui.texts().take(25))
-            var panelOpen = false
-            panelOpen = openTool("Remove watermark", "Put a box over the logo", rowY, "Split")
+            // The tool row is the last thing above the navigation bar; the height is only
+            // the fallback for a tree that would not scroll the row itself.
+            val rowY = context.resources.displayMetrics.heightPixels - 300
+            Log.i("CI-SHOWCASE", "tool row fallback y=$rowY, labels now: " + Ui.texts().take(25))
+            val panelOpen = openTool("Remove watermark", "Put a box over the logo", rowY)
             if (!panelOpen) {
                 Log.w("CI-SHOWCASE", "the watermark tool never opened; labels now: " + Ui.texts().take(40))
             }
