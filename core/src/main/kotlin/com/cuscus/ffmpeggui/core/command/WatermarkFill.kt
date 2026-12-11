@@ -29,16 +29,27 @@ object WatermarkFill {
         ),
     )
 
-    /** The filled pictures in [frameDir] written back as a video, with [input]'s sound kept as it was. */
-    fun encode(input: String, frameDir: String, fps: Double, output: String): FfmpegCommand = FfmpegCommand(
+    /**
+     * The filled pictures in [frameDir] written back as a video, with [input]'s
+     * sound kept as it was, and [tags] written by the muxer itself: what the
+     * file says about itself is written with it, not added to it afterwards,
+     * where a container may refuse.
+     */
+    fun encode(
+        input: String,
+        frameDir: String,
+        fps: Double,
+        output: String,
+        tags: List<String> = emptyList(),
+    ): FfmpegCommand = FfmpegCommand(
         listOf(
             "-hide_banner", "-y",
             "-framerate", fmt("%.6f", fps), "-start_number", "1", "-i", framePattern(frameDir),
             "-i", input,
             "-map", "0:v:0", "-map", "1:a?",
             "-c:v", "libx264", "-crf", "17", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-            "-c:a", "copy", "-shortest", output,
-        ),
+            "-c:a", "copy", "-shortest",
+        ) + tags + listOf(output),
     )
 
     /**
