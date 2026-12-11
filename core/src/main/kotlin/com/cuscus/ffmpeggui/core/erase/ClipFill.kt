@@ -25,10 +25,9 @@ data class ClipFill(
     val path: FillPath,
     val method: WatermarkMethod,
     val frames: Int,
-) {
-
     /** True when the clip was sent frame by frame because it moves, not because it was asked for. */
-    val fellBack: Boolean get() = path == FillPath.EVERY_FRAME && method == FALLBACK
+    val fellBack: Boolean = false,
+) {
 
     /** How long the clip takes, said in plain words by [InpaintTime.words]. */
     val estimateMillis: Long
@@ -60,7 +59,7 @@ data class ClipFill(
             // A still shot is filled once, with whichever model was chosen: one
             // frame is cheap even with the slow one, and it is the better fill.
             return if (still) ClipFill(FillPath.STILL, frameByFrame, count)
-            else ClipFill(FillPath.EVERY_FRAME, frameByFrame, count)
+            else ClipFill(FillPath.EVERY_FRAME, frameByFrame, count, fellBack = method == WatermarkMethod.AI_STILL)
         }
     }
 }

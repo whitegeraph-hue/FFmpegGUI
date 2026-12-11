@@ -160,6 +160,13 @@ class ClipFillTest {
     }
 
     @Test
+    fun `a method he chose himself never counts as a fallback`() {
+        val fast = ClipFill.decide(WatermarkMethod.AI_FAST, still = false, frames = 120)
+        assertFalse(fast.fellBack)
+        assertTrue(ClipFill.decide(WatermarkMethod.AI_STILL, still = false, frames = 120).fellBack)
+    }
+
+    @Test
     fun `fill and blur are never the still path`() {
         assertFalse(ClipFill.decide(WatermarkMethod.FILL, still = true, frames = 60).fellBack)
         assertEquals(FillPath.EVERY_FRAME, ClipFill.decide(WatermarkMethod.BLUR, still = true, frames = 60).path)
