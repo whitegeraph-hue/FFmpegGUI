@@ -117,8 +117,10 @@ class WatermarkTest {
 
     @Test
     fun `a sliver made by a tap still takes something away`() {
+        // A box of nothing becomes the floor, six thousandths of the frame: small
+        // enough for a logo, never nothing at all.
         val filter = watermarkFilter(Watermark(left = 0.5f, top = 0.5f, width = 0f, height = 0f), 1000, 1000)!!
-        assertTrue(filter.startsWith("delogo=x=500:y=500:w=20:h=20,"))
+        assertTrue(filter.startsWith("delogo=x=500:y=500:w=6:h=6,"))
     }
 
     @Test
