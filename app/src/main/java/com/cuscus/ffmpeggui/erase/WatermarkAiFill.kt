@@ -64,6 +64,8 @@ class WatermarkAiFill(
             emptyMap()
         }
         val plan = FillPlan.of(timeline, method, emptyMap(), still)
+        // Said before the work starts, in plain time: he will not wait without knowing how long.
+        onNote(plan.words)
         val variant = if (method == WatermarkMethod.AI_BEST) EraseVariant.PRECISE else EraseVariant.FAST
         val filled = File(file.parentFile, "${file.nameWithoutExtension}-filled.${file.extension}")
         filled.delete()

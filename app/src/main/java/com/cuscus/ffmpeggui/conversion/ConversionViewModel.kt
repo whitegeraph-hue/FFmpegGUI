@@ -3279,7 +3279,8 @@ class ConversionViewModel(
                     watermark = watermark!!,
                     method = method!!,
                     timeline = settings.timeline,
-                    onProgress = { fraction -> exportNotifier.progress(fraction) },
+                    // The fill is the export's last stretch: the bar keeps moving forward, never back.
+                    onProgress = { fraction -> exportNotifier.progress(0.95f + 0.05f * fraction) },
                 )
             } catch (e: CancellationException) {
                 throw e
