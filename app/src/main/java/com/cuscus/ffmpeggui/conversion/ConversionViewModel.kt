@@ -50,6 +50,8 @@ import com.cuscus.ffmpeggui.core.engine.ConversionJob
 import com.cuscus.ffmpeggui.core.engine.ConversionOutcome
 import com.cuscus.ffmpeggui.core.engine.ConversionStage
 import com.cuscus.ffmpeggui.core.engine.CoverArtist
+import com.cuscus.ffmpeggui.erase.WatermarkAiFill
+import com.cuscus.ffmpeggui.core.model.WatermarkMethod
 import com.cuscus.ffmpeggui.export.ExportNotifier
 import com.cuscus.ffmpeggui.export.ExportResult
 import com.cuscus.ffmpeggui.core.preview.ReversedSoundRequest
@@ -218,6 +220,8 @@ class ConversionViewModel(
     private val stemPremixer: com.cuscus.ffmpeggui.core.engine.StemPremixer? = null,
     /** Renders what an editor stacked on another applies (see core.stack); null: no stack. */
     private val nestedRenderer: com.cuscus.ffmpeggui.core.stack.NestedRenderer? = null,
+    /** Fills the watermark box in with a model after the render (the AI fills); null leaves them out. */
+    private val watermarkFill: WatermarkAiFill? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
@@ -3234,7 +3238,7 @@ class ConversionViewModel(
             sources = settings.toSources(footage, format, drawing),
             mode = if (format.isTextArt) com.cuscus.ffmpeggui.core.engine.CommandMode.Generated else settings.commandMode(format),
         )
-        val outcome = try {
+        var outcome = try {
             engine.run(job) { event ->
                 // Late callbacks from a cancelled run must not overwrite newer state.
                 if (self?.isActive == false) return@run
@@ -3259,6 +3263,37 @@ class ConversionViewModel(
             }
         } finally {
             drawing?.let(scratch::discard)
+        }
+        // The AI fills are not filters: a model cannot live in a filter graph, so the
+        // rendered file goes through it here, clip by clip, and comes back filled.
+        val watermark = settings.wholeEffects.watermark
+        val method = watermark?.method
+        val fill = watermarkFill
+        val aiFill = watermark != null && method != null && fill != null && !format.isImage && !format.isTranscript &&
+            (method == WatermarkMethod.AI_STILL || method == WatermarkMethod.AI_FAST || method == WatermarkMethod.AI_BEST)
+        if (aiFill && outcome is ConversionOutcome.Success) {
+            publishLog(logs, messages.watermarkFilling(), progress = null)
+            val plan = try {
+                fill!!.fill(
+                    path = outcome.outputPath,
+                    watermark = watermark!!,
+                    method = method!!,
+                    timeline = settings.timeline,
+                    onProgress = { fraction -> exportNotifier.progress(fraction) },
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("ConversionViewModel", "The AI fill could not be applied", e)
+                null
+            }
+            outcome = if (plan == null) {
+                publishLog(logs, messages.watermarkFillFailed(), progress = null)
+                ConversionOutcome.Failure(FailureReason.AI_MARKS_FAILED, File(outcome.outputPath).name)
+            } else {
+                publishLog(logs, messages.watermarkFilled(plan.words, plan.stillCount, plan.frameByFrameCount), progress = null)
+                outcome
+            }
         }
         _conversionState.value = when (outcome) {
             is ConversionOutcome.Success -> ConversionState.Success(
@@ -4776,6 +4811,7 @@ class ConversionViewModel(
                     drawingRenderer = container.drawingRenderer,
                     metadataReader = container.metadataReader,
                     coverArtist = container.coverArtist,
+                    watermarkFill = container.watermarkFill,
                     exportNotifier = container.exportNotifier,
                     saveCopies = { container.settingsRepository.current.saveCopies },
                     publicCopies = container.publicCopies,

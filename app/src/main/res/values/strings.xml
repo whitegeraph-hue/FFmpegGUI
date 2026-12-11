@@ -291,6 +291,9 @@
     <string name="watermark_fill_hint">Fill works out what was behind the mark from the picture around it. Best on a plain background: a wall, the sky, a shirt. On a busy one it leaves faint bands.</string>
     <string name="watermark_blur_hint">Blur covers the box with a blurred copy of itself. Best on a busy background, or when the mark moves.</string>
     <string name="watermark_drag_hint">Drag the box by its corners or sides to fit the mark. It stays where you leave it.</string>
+    <string name="watermark_filling">Filling the watermark box with a model</string>
+    <string name="watermark_filled">AI fill done, %1$s: %2$d filled once, %3$d frame by frame</string>
+    <string name="watermark_fill_failed">The AI fill could not be applied, so nothing was kept</string>
     <string name="watermark_ai_still">AI fill</string>
     <string name="watermark_ai_model">Which model</string>
     <string name="watermark_ai_auto">Auto</string>

@@ -1,0 +1,101 @@
+package com.cuscus.ffmpeggui.erase
+
+import android.net.Uri
+import com.cuscus.ffmpeggui.core.engine.ExecutionResult
+import com.cuscus.ffmpeggui.core.engine.MediaProbe
+import com.cuscus.ffmpeggui.core.erase.FillPlan
+import com.cuscus.ffmpeggui.core.model.Watermark
+import com.cuscus.ffmpeggui.core.model.WatermarkMethod
+import com.cuscus.ffmpeggui.core.provenance.AiDisclosure
+import com.cuscus.ffmpeggui.core.provenance.AiSeal
+import com.cuscus.ffmpeggui.core.timeline.Timeline
+import com.cuscus.ffmpeggui.media.WatermarkFrameFill
+import com.cuscus.ffmpeggui.media.WatermarkStillCheck
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+
+/**
+ * The AI fills, run on what was rendered rather than inside the command: a
+ * model cannot live in a filter graph, so the finished file is taken apart
+ * into frames, filled, and put back.
+ *
+ * Each clip is looked at on its own first ([WatermarkStillCheck]): a locked-off
+ * shot is filled once and that one fill is used for the whole clip, a shot that
+ * moves is filled frame by frame. Which of the two each clip took is what the
+ * returned [FillPlan] says, so the export can tell the user.
+ *
+ * What a model made is then marked in the file itself, as the AI Act asks
+ * (Article 50(2)): in the metadata, never burnt into the picture.
+ */
+class WatermarkAiFill(
+    private val stillCheck: WatermarkStillCheck,
+    private val frameFill: WatermarkFrameFill,
+    private val eraser: EraseEngine,
+    private val probe: MediaProbe,
+) {
+
+    /** The fill did not finish, or the file could not be marked: nothing of it is kept. */
+    class NotFilled : IOException("The AI fill could not be applied")
+
+    /**
+     * [path] filled in where [watermark]'s box is, with [method]'s model, for
+     * [timeline]'s clips; the file is replaced by the filled one. The plan it
+     * followed, or null when the file cannot be read or the box does not fit.
+     */
+    suspend fun fill(
+        path: String,
+        watermark: Watermark,
+        method: WatermarkMethod,
+        timeline: Timeline,
+        onNote: (String) -> Unit = {},
+        onProgress: (Float) -> Unit = {},
+    ): FillPlan? = withContext(Dispatchers.IO) {
+        val file = File(path)
+        val uri = Uri.fromFile(file).toString()
+        val info = probe.describe(uri) ?: return@withContext null
+        val fps = info.frameRate.takeIf { it > 0f }?.toDouble() ?: DEFAULT_FPS
+        val box = watermark.pixels(info.width, info.height) ?: return@withContext null
+        // Only the automatic path looks: a model chosen by hand fills every clip the same way.
+        val still = if (method == WatermarkMethod.AI_STILL) {
+            stillCheck.still(uri, timeline, box, info.width, info.height)
+        } else {
+            emptyMap()
+        }
+        val plan = FillPlan.of(timeline, method, emptyMap(), still)
+        val variant = if (method == WatermarkMethod.AI_BEST) EraseVariant.PRECISE else EraseVariant.FAST
+        val filled = File(file.parentFile, "${file.nameWithoutExtension}-filled.${file.extension}")
+        filled.delete()
+        val result = frameFill.fill(
+            sourceUri = uri,
+            output = filled,
+            fps = fps,
+            plan = plan,
+            onProgress = { done, total, _ ->
+                onProgress(if (total > 0) done.toFloat() / total else 0f)
+            },
+        ) { picture -> eraser.fillFrame(variant, picture, box) }
+        if (result !is ExecutionResult.Success) {
+            filled.delete()
+            throw NotFilled()
+        }
+        if (!filled.renameTo(file)) {
+            filled.copyTo(file, overwrite = true)
+            filled.delete()
+        }
+        // In the file's own metadata, never in its frames: a mark in the corner of
+        // his own footage is the one thing he would not accept.
+        when (AiSeal.mark(file, AiDisclosure(pictures = true), AiDisclosure.COMPOSITE)) {
+            AiSeal.Marked.WRITTEN, AiSeal.Marked.TAGS_ONLY -> Unit
+            AiSeal.Marked.NO_PLACE, AiSeal.Marked.FAILED -> throw NotFilled()
+        }
+        onNote("AI fill applied")
+        plan
+    }
+
+    private companion object {
+        /** When the file does not say its rate: the app's own default. */
+        const val DEFAULT_FPS = 30.0
+    }
+}
