@@ -95,6 +95,6 @@ class WatermarkFillTest {
         val crop = WatermarkFill.crop(InpaintArea.Box(880, 590, 1200, 654), 1280, 720)
         assertTrue(crop.left <= 880 && crop.top <= 590)
         assertTrue(crop.right >= 1200 || crop.right == 1280)
-        assertEquals(InpaintArea.SIDE, maxOf(crop.width, crop.height).coerceAtLeast(InpaintArea.SIDE))
+        assertTrue(maxOf(crop.width, crop.height) >= InpaintArea.SIDE)
     }
 }
