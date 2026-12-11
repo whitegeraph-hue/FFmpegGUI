@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BrandingWatermark
 import androidx.compose.material.icons.rounded.Close
@@ -111,15 +114,48 @@ internal fun WatermarkPanel(
                 style = MaterialTheme.typography.titleSmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            // Three ways, not five: the model is a choice inside the AI fill, so
+            // the row stays readable on a phone.
+            val ai = watermark.method == WatermarkMethod.AI_STILL ||
+                watermark.method == WatermarkMethod.AI_FAST ||
+                watermark.method == WatermarkMethod.AI_BEST
             OptionTileRow(
                 options = listOf(
                     TileOption(WatermarkMethod.FILL, stringResource(R.string.watermark_fill), Icons.Rounded.FormatColorFill),
                     TileOption(WatermarkMethod.BLUR, stringResource(R.string.watermark_blur), Icons.Rounded.BlurOn),
+                    TileOption(WatermarkMethod.AI_STILL, stringResource(R.string.watermark_ai_still), Icons.Rounded.AutoFixHigh),
                 ),
-                selected = watermark.method,
-                onSelect = { method -> onChange(null) { it?.copy(method = method) } },
+                selected = if (ai) WatermarkMethod.AI_STILL else watermark.method,
+                onSelect = { method ->
+                    // Tapping AI fill when an AI fill is already chosen keeps the model he picked.
+                    val chosen = if (method == WatermarkMethod.AI_STILL && ai) watermark.method else method
+                    onChange(null) { it?.copy(method = chosen) }
+                },
                 enabled = enabled,
             )
+            AnimatedVisibility(
+                visible = ai,
+                enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.watermark_ai_model),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OptionTileRow(
+                        options = listOf(
+                            TileOption(WatermarkMethod.AI_STILL, stringResource(R.string.watermark_ai_auto), Icons.Rounded.AutoFixHigh),
+                            TileOption(WatermarkMethod.AI_FAST, stringResource(R.string.watermark_ai_fast), Icons.Rounded.Bolt),
+                            TileOption(WatermarkMethod.AI_BEST, stringResource(R.string.watermark_ai_best), Icons.Rounded.AutoAwesome),
+                        ),
+                        selected = watermark.method,
+                        onSelect = { method -> onChange(null) { it?.copy(method = method) } },
+                        enabled = enabled,
+                    )
+                }
+            }
             AnimatedVisibility(
                 visible = watermark.method == WatermarkMethod.BLUR,
                 enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
@@ -140,10 +176,12 @@ internal fun WatermarkPanel(
             }
             PanelHint(
                 stringResource(
-                    if (watermark.method == WatermarkMethod.FILL) {
-                        R.string.watermark_fill_hint
-                    } else {
-                        R.string.watermark_blur_hint
+                    when (watermark.method) {
+                        WatermarkMethod.FILL -> R.string.watermark_fill_hint
+                        WatermarkMethod.BLUR -> R.string.watermark_blur_hint
+                        WatermarkMethod.AI_STILL -> R.string.watermark_ai_still_hint
+                        WatermarkMethod.AI_FAST -> R.string.watermark_ai_fast_hint
+                        WatermarkMethod.AI_BEST -> R.string.watermark_ai_best_hint
                     },
                 ),
             )

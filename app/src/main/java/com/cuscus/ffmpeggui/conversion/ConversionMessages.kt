@@ -33,6 +33,26 @@ class ConversionMessages(private val resources: Resources) {
         FailureReason.AI_MARKS_FAILED -> resources.getString(R.string.error_ai_marks_failed)
     }
 
+    /** Said in the export's log while a model fills the watermark box in. */
+    fun watermarkFilling(): String = resources.getString(R.string.watermark_filling)
+
+    /** Said when the AI fill is done: how long it took, and how each clip was filled. */
+    fun watermarkFilled(words: String, still: Int, everyFrame: Int): String =
+        resources.getString(R.string.watermark_filled, words, still, everyFrame)
+
+    /** Said when a speed change kept the fill from reusing one fill per clip. */
+    fun watermarkFillSpeed(): String = resources.getString(R.string.watermark_fill_speed)
+
+    /** The export stops: an AI fill was asked for a format whose picture it cannot write back. */
+    fun watermarkFillFormat(extension: String): String =
+        resources.getString(R.string.watermark_fill_format, extension.uppercase())
+
+    /** The export stops: an AI fill was asked for a single picture, which the magic eraser fills. */
+    fun watermarkFillPicture(): String = resources.getString(R.string.watermark_fill_picture)
+
+    /** The export stops: the AI fill could not be applied, or its mark could not be written. */
+    fun watermarkFillFailed(): String = resources.getString(R.string.watermark_fill_failed)
+
     /** Said in the export's log when what a model made before the marks got them now. */
     fun aiMarksAdded(): String = resources.getString(R.string.marks_added_for_export)
 

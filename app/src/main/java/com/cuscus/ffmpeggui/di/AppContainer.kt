@@ -65,6 +65,19 @@ class AppContainer(
 
     val mediaProbe: MediaProbe by lazy { AndroidMediaProbe(appContext) }
 
+    /**
+     * The AI fills: the watermark box filled in with a model after the render,
+     * each clip looked at on its own first (see com.cuscus.ffmpeggui.erase.WatermarkAiFill).
+     */
+    val watermarkFill: com.cuscus.ffmpeggui.erase.WatermarkAiFill by lazy {
+        com.cuscus.ffmpeggui.erase.WatermarkAiFill(
+            stillCheck = com.cuscus.ffmpeggui.media.WatermarkStillCheck(appContext, ffmpegExecutor),
+            frameFill = com.cuscus.ffmpeggui.media.WatermarkFrameFill(appContext, ffmpegExecutor),
+            eraser = smartFeatures.eraser,
+            probe = mediaProbe,
+        )
+    }
+
     /** The tags of the opened file. */
     val metadataReader: MetadataReader by lazy { AndroidMetadataReader(appContext) }
 
