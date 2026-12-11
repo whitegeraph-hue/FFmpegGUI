@@ -109,6 +109,9 @@ object Ui {
         return android.graphics.Point(dm.widthPixels, dm.heightPixels)
     }
 
+    /** The height of the display itself, which a tap is measured against. */
+    fun realHeight(): Int = realScreenSize().y
+
     private fun realScreenSize(): android.graphics.Point {
         val out = StringBuilder()
         ui.executeShellCommand("wm size").use { pfd ->

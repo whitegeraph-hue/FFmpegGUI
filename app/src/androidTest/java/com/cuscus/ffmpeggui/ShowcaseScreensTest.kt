@@ -71,7 +71,8 @@ class ShowcaseScreensTest {
         val density = context.resources.displayMetrics.density
         val step = (70 * density).toInt()
         val first = (38 * density).toInt()
-        val y = (695 * density).toInt()
+        // The tool row sits under the timeline: its middle is at about seven eighths of the display.
+        val y = (Ui.realHeight() * 0.87f).toInt()
         for (slot in 0 until 6) {
             Ui.tap(first + step * slot, y)
             if (Ui.waitFor(expected, 2_500)) return true
@@ -97,7 +98,7 @@ class ShowcaseScreensTest {
             Thread.sleep(700)
             Log.i("CI-SHOWCASE", "back=$backwards moved=$moved labels=" + Ui.texts().drop(20).take(12))
             if (!moved) {
-                Ui.swipeLeftAt((695 * context.resources.displayMetrics.density).toInt())
+                Ui.swipeLeftAt((Ui.realHeight() * 0.87f).toInt())
                 Thread.sleep(900)
             }
         }
