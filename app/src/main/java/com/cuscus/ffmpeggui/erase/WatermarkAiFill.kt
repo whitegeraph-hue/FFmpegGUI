@@ -7,7 +7,6 @@ import com.cuscus.ffmpeggui.core.erase.FillPlan
 import com.cuscus.ffmpeggui.core.erase.FillSupport
 import com.cuscus.ffmpeggui.core.model.Effects
 import com.cuscus.ffmpeggui.core.model.Watermark
-import com.cuscus.ffmpeggui.core.model.Effects
 import com.cuscus.ffmpeggui.core.model.WatermarkMethod
 import com.cuscus.ffmpeggui.core.provenance.AiDisclosure
 import com.cuscus.ffmpeggui.core.provenance.AiSeal
