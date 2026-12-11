@@ -3271,11 +3271,13 @@ class ConversionViewModel(
         val fill = watermarkFill
         val aiFill = watermark != null && method != null && fill != null && !format.isImage && !format.isTranscript &&
             (method == WatermarkMethod.AI_STILL || method == WatermarkMethod.AI_FAST || method == WatermarkMethod.AI_BEST)
-        if (aiFill && outcome is ConversionOutcome.Success) {
+        // Held as its own value: the fill may replace what is in outcome.
+        val rendered = outcome as? ConversionOutcome.Success
+        if (aiFill && rendered != null) {
             publishLog(logs, messages.watermarkFilling(), progress = null)
             val plan = try {
                 fill!!.fill(
-                    path = outcome.outputPath,
+                    path = rendered.outputPath,
                     watermark = watermark!!,
                     method = method!!,
                     timeline = settings.timeline,
@@ -3291,7 +3293,7 @@ class ConversionViewModel(
             }
             outcome = if (plan == null) {
                 publishLog(logs, messages.watermarkFillFailed(), progress = null)
-                ConversionOutcome.Failure(FailureReason.AI_MARKS_FAILED, outcome.outputPath.substringAfterLast('/'))
+                ConversionOutcome.Failure(FailureReason.AI_MARKS_FAILED, rendered.outputPath.substringAfterLast('/'))
             } else {
                 publishLog(logs, messages.watermarkFilled(plan.words, plan.stillCount, plan.frameByFrameCount), progress = null)
                 outcome
