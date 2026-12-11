@@ -63,11 +63,16 @@ class ShowcaseScreensTest {
      * held [anchor]: once the row has moved, the anchor is off the screen.
      */
     private fun openTool(label: String, panelSays: String, rowY: Int): Boolean {
-        repeat(30) {
-            if (Ui.clickOnScreen(label) && Ui.waitFor(panelSays, 5_000)) return true
+        repeat(40) {
+            if (Ui.clickOnScreen(label) && Ui.waitFor(panelSays, 6_000)) return true
             // Through the tree first: a finger at a guessed height lands in the timeline.
-            if (!Ui.scrollToolRow()) Ui.swipeLeftAt(rowY)
-            Thread.sleep(500)
+            val moved = Ui.scrollToolRow()
+            Log.i("CI-SHOWCASE", "page $it: '$label' on screen=${Ui.onScreen(label)}, row scrolled=$moved")
+            if (!moved) {
+                // No scrollable row in the tree: a finger in it is the only way left.
+                Ui.swipeLeftAt(rowY)
+                Thread.sleep(900)
+            }
         }
         return false
     }
@@ -114,12 +119,12 @@ class ShowcaseScreensTest {
             // the fallback for a tree that would not scroll the row itself.
             val rowY = context.resources.displayMetrics.heightPixels - 300
             Log.i("CI-SHOWCASE", "tool row fallback y=$rowY, labels now: " + Ui.texts().take(25))
-            val panelOpen = openTool("Remove watermark", "Put a box over the logo", rowY)
+            val panelOpen = openTool("Remove", "Put a box", rowY)
             if (!panelOpen) {
                 Log.w("CI-SHOWCASE", "the watermark tool never opened; labels now: " + Ui.texts().take(40))
             }
             if (panelOpen) {
-                val boxed = Ui.click("Put a box over the logo")
+                val boxed = Ui.click("Put a box")
                 val chose = boxed && Ui.waitFor("How it goes", 15_000)
                 Log.i("CI-SHOWCASE", "watermark panel open=$panelOpen box=$boxed methodChoice=$chose")
                 if (chose) {

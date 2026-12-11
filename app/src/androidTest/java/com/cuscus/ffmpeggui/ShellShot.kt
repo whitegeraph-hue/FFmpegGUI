@@ -139,9 +139,10 @@ object Ui {
     fun centerYOnScreen(text: String): Int? = onScreenNode(text)?.let { boundsOf(it).centerY() }
 
     /**
-     * Scrolls the lowest sideways-scrolling row on the screen one page along: the tool row,
-     * which sits under the timeline. Scrolled through the tree rather than with a finger,
-     * so that the height of the row never has to be guessed from a label.
+     * Scrolls the lowest sideways-scrolling row on the screen one page along — the tool row,
+     * which sits under the timeline — and waits for it to come to rest, because a row still
+     * moving keeps the page it left in the tree and the next scroll would jump past the one
+     * nobody looked at. Returns whether the row was found and scrolled at all.
      */
     fun scrollToolRow(): Boolean {
         val size = screenSize()
@@ -151,7 +152,16 @@ object Ui {
             r.width() > r.height() * 2 && r.height() in 20..(size.y / 3)
         }
         val row = rows.maxByOrNull { boundsOf(it).bottom } ?: return false
-        return row.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+        var previous = texts()
+        if (!row.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return false
+        val end = System.currentTimeMillis() + 4_000
+        while (System.currentTimeMillis() < end) {
+            Thread.sleep(300)
+            val now = texts()
+            if (now == previous) break
+            previous = now
+        }
+        return true
     }
 
     /** Swipes left across the row at [y], as a finger would, to bring its later items into view. */
