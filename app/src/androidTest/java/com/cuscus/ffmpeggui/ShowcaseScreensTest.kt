@@ -88,11 +88,10 @@ class ShowcaseScreensTest {
     private fun openTool(labels: List<String>, panelSays: String): Boolean {
         for (backwards in listOf(false, false, false, false, false, false, true, true, true, true, true, true)) {
             for (label in labels) {
+                if (!Ui.inTree(label)) continue
+                Log.i("CI-SHOWCASE", "in tree: $label onScreen=${Ui.onScreen(label)} -> " + Ui.describe(label))
                 if (Ui.clickAndWait(label, panelSays, 3_000)) return true
-                if (Ui.onScreen(label)) {
-                    Log.i("CI-SHOWCASE", "on screen: $label -> " + Ui.describe(label))
-                    if (tapSlots(panelSays)) return true
-                }
+                if (tapSlots(panelSays)) return true
             }
             val moved = Ui.scrollToolRow(backwards)
             Thread.sleep(700)

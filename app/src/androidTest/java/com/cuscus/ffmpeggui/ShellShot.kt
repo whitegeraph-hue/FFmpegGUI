@@ -138,6 +138,9 @@ object Ui {
         }
     }
 
+    /** Whether the tree holds [text] at all, on the screen or not. */
+    fun inTree(text: String): Boolean = find(text) != null
+
     /** What the tree says about [text]: where it is, whether it takes a click, and in which window. */
     fun describe(text: String): String {
         val node = find(text) ?: return "not in the tree"
