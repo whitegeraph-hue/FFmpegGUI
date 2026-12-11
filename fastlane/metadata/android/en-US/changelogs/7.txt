@@ -1,0 +1,4 @@
+* The MI-GAN model now comes inside the app, ready on first start
+* Nothing to download or import before the AI fill works
+* The watermark fill no longer touches the AI marks, so a label cannot fail an export
+* Everything from 0.6 is here
