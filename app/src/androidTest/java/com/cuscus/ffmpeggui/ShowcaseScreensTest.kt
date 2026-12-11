@@ -63,16 +63,11 @@ class ShowcaseScreensTest {
      * held [anchor]: once the row has moved, the anchor is off the screen.
      */
     private fun openTool(label: String, panelSays: String, rowY: Int): Boolean {
-        repeat(40) {
+        repeat(25) {
             if (Ui.clickOnScreen(label) && Ui.waitFor(panelSays, 6_000)) return true
-            // Through the tree first: a finger at a guessed height lands in the timeline.
-            val moved = Ui.scrollToolRow()
-            Log.i("CI-SHOWCASE", "page $it: '$label' on screen=${Ui.onScreen(label)}, row scrolled=$moved")
-            if (!moved) {
-                // No scrollable row in the tree: a finger in it is the only way left.
-                Ui.swipeLeftAt(rowY)
-                Thread.sleep(900)
-            }
+            Ui.dragRowLeft(rowY)
+            Thread.sleep(900)
+            Log.i("CI-SHOWCASE", "drag $it at y=$rowY, row now: " + Ui.labelsAt(rowY))
         }
         return false
     }

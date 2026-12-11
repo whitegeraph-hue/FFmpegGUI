@@ -139,30 +139,25 @@ object Ui {
     fun centerYOnScreen(text: String): Int? = onScreenNode(text)?.let { boundsOf(it).centerY() }
 
     /**
-     * Scrolls the lowest sideways-scrolling row on the screen one page along — the tool row,
-     * which sits under the timeline — and waits for it to come to rest, because a row still
-     * moving keeps the page it left in the tree and the next scroll would jump past the one
-     * nobody looked at. Returns whether the row was found and scrolled at all.
+     * Drags the row at [y] a little way to the left, as a finger would, so that the row
+     * moves about half a screen and nothing is flung past unseen. [fraction] of the screen
+     * width is the distance dragged; the drag is slow so that it does not carry on after
+     * the finger lifts.
      */
-    fun scrollToolRow(): Boolean {
+    fun dragRowLeft(y: Int, fraction: Float = 0.45f) {
         val size = screenSize()
-        val rows = all().filter { node ->
-            if (!node.isScrollable) return@filter false
-            val r = boundsOf(node)
-            r.width() > r.height() * 2 && r.height() in 20..(size.y / 3)
+        val from = (size.x * 0.85f).toInt()
+        val to = (size.x * (0.85f - fraction)).toInt()
+        ui.executeShellCommand("input swipe $from $y $to $y 900").use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
         }
-        val row = rows.maxByOrNull { boundsOf(it).bottom } ?: return false
-        var previous = texts()
-        if (!row.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return false
-        val end = System.currentTimeMillis() + 4_000
-        while (System.currentTimeMillis() < end) {
-            Thread.sleep(300)
-            val now = texts()
-            if (now == previous) break
-            previous = now
-        }
-        return true
     }
+
+    /** The labels of the nodes whose middle sits in the band around [y], for saying what a row shows now. */
+    fun labelsAt(y: Int, band: Int = 130): List<String> = all().mapNotNull { node ->
+        val r = boundsOf(node)
+        if (!r.isEmpty && r.centerY() in (y - band)..(y + band)) label(node) else null
+    }.filter { it.isNotBlank() }.distinct()
 
     /** Swipes left across the row at [y], as a finger would, to bring its later items into view. */
     fun swipeLeftAt(y: Int) {
