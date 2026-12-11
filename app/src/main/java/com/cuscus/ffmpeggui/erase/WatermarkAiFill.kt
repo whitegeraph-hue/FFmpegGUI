@@ -4,7 +4,10 @@ import android.net.Uri
 import com.cuscus.ffmpeggui.core.engine.ExecutionResult
 import com.cuscus.ffmpeggui.core.engine.MediaProbe
 import com.cuscus.ffmpeggui.core.erase.FillPlan
+import com.cuscus.ffmpeggui.core.erase.FillSupport
+import com.cuscus.ffmpeggui.core.model.Effects
 import com.cuscus.ffmpeggui.core.model.Watermark
+import com.cuscus.ffmpeggui.core.model.Effects
 import com.cuscus.ffmpeggui.core.model.WatermarkMethod
 import com.cuscus.ffmpeggui.core.provenance.AiDisclosure
 import com.cuscus.ffmpeggui.core.provenance.AiSeal
@@ -40,6 +43,13 @@ class WatermarkAiFill(
     class NotFilled : IOException("The AI fill could not be applied")
 
     /**
+     * What the fill did: the plan it followed, and whether a speed change kept
+     * it from reusing one fill per clip ([speedFallback]), which the export
+     * says out loud rather than leaving the user to wonder why it was slow.
+     */
+    data class Filled(val plan: FillPlan, val speedFallback: Boolean)
+
+    /**
      * [path] filled in where [watermark]'s box is, with [method]'s model, for
      * [timeline]'s clips; the file is replaced by the filled one. The plan it
      * followed, or null when the file cannot be read or the box does not fit.
@@ -49,17 +59,21 @@ class WatermarkAiFill(
         watermark: Watermark,
         method: WatermarkMethod,
         timeline: Timeline,
+        whole: Effects = Effects(),
         trimStartMs: Long = 0L,
         onNote: (String) -> Unit = {},
         onProgress: (Float) -> Unit = {},
-    ): FillPlan? = withContext(Dispatchers.IO) {
+    ): Filled? = withContext(Dispatchers.IO) {
         val file = File(path)
         val uri = Uri.fromFile(file).toString()
         val info = probe.describe(uri) ?: return@withContext null
         val fps = info.frameRate.takeIf { it > 0f }?.toDouble() ?: DEFAULT_FPS
         val box = watermark.pixels(info.width, info.height) ?: return@withContext null
-        // Only the automatic path looks: a model chosen by hand fills every clip the same way.
-        val still = if (method == WatermarkMethod.AI_STILL) {
+        // Only the automatic path looks, and only when the clips sit where the sequence puts
+        // them: a speed change moves a clip on the output's clock, and then one fill per clip
+        // would land in the wrong place, so every frame is filled on its own instead.
+        val speed = FillSupport.speedChanges(timeline, whole)
+        val still = if (method == WatermarkMethod.AI_STILL && !speed) {
             stillCheck.still(uri, timeline, box, info.width, info.height, trimStartMs)
         } else {
             emptyMap()
@@ -94,7 +108,7 @@ class WatermarkAiFill(
             AiSeal.Marked.NO_PLACE, AiSeal.Marked.FAILED -> throw NotFilled()
         }
         onNote("AI fill applied")
-        plan
+        Filled(plan, speedFallback = speed && method == WatermarkMethod.AI_STILL)
     }
 
     private companion object {

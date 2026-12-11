@@ -38,6 +38,16 @@ class ConversionMessages(private val resources: Resources) {
     fun watermarkFilled(words: String, still: Int, everyFrame: Int): String =
         resources.getString(R.string.watermark_filled, words, still, everyFrame)
 
+    /** Said when a speed change kept the fill from reusing one fill per clip. */
+    fun watermarkFillSpeed(): String = resources.getString(R.string.watermark_fill_speed)
+
+    /** The export stops: an AI fill was asked for a format whose picture it cannot write back. */
+    fun watermarkFillFormat(extension: String): String =
+        resources.getString(R.string.watermark_fill_format, extension.uppercase())
+
+    /** The export stops: an AI fill was asked for a single picture, which the magic eraser fills. */
+    fun watermarkFillPicture(): String = resources.getString(R.string.watermark_fill_picture)
+
     /** The export stops: the AI fill could not be applied, or its mark could not be written. */
     fun watermarkFillFailed(): String = resources.getString(R.string.watermark_fill_failed)
 

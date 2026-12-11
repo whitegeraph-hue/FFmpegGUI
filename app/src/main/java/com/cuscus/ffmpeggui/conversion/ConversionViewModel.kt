@@ -51,6 +51,7 @@ import com.cuscus.ffmpeggui.core.engine.ConversionOutcome
 import com.cuscus.ffmpeggui.core.engine.ConversionStage
 import com.cuscus.ffmpeggui.core.engine.CoverArtist
 import com.cuscus.ffmpeggui.erase.WatermarkAiFill
+import com.cuscus.ffmpeggui.core.erase.FillSupport
 import com.cuscus.ffmpeggui.core.model.WatermarkMethod
 import com.cuscus.ffmpeggui.export.ExportNotifier
 import com.cuscus.ffmpeggui.export.ExportResult
@@ -2364,6 +2365,25 @@ class ConversionViewModel(
      */
     private fun dubLines(settings: ConversionSettings): List<DubTiming.Line> {
         val footage = settings.footage()
+        // An AI fill either keeps the format it was asked for or stops before anything is
+        // rendered: a file that comes back in another format is a wrong result, not a rough edge.
+        val wantedMethod = settings.wholeEffects.watermark?.method
+        val wantsAi = wantedMethod == WatermarkMethod.AI_STILL ||
+            wantedMethod == WatermarkMethod.AI_FAST ||
+            wantedMethod == WatermarkMethod.AI_BEST
+        if (wantsAi) {
+            val problem = when {
+                format.isImage -> messages.watermarkFillPicture()
+                !FillSupport.keepsFormat(format.extension) -> messages.watermarkFillFormat(format.extension)
+                watermarkFill == null -> messages.watermarkFillFailed()
+                else -> null
+            }
+            if (problem != null) {
+                _conversionState.value = ConversionState.Error(problem, logs.snapshot())
+                exportNotifier.finished(ExportResult.Failed)
+                return
+            }
+        }
         val request = settings.toRequest(_selectedFormat.value ?: OutputFormat.MP4, _inputFileName.value, footage)
         val speed = settings.wholeEffects.effectiveSpeed.takeIf { it > 0f } ?: 1f
         val timeline: List<Triple<Long, Long, String>> = if (settings.subtitleUri != null) {
@@ -3275,12 +3295,13 @@ class ConversionViewModel(
         val rendered = outcome as? ConversionOutcome.Success
         if (aiFill && rendered != null) {
             publishLog(logs, messages.watermarkFilling(), progress = null)
-            val plan = try {
+            val filled = try {
                 fill!!.fill(
                     path = rendered.outputPath,
                     watermark = watermark!!,
                     method = method!!,
                     timeline = settings.timeline,
+                    whole = settings.wholeEffects,
                     trimStartMs = settings.trimStartMs,
                     // The fill is the export's last stretch: the bar keeps moving forward, never back.
                     onProgress = { fraction -> exportNotifier.progress(0.95f + 0.05f * fraction) },
@@ -3291,14 +3312,21 @@ class ConversionViewModel(
                 android.util.Log.w("ConversionViewModel", "The AI fill could not be applied", e)
                 null
             }
-            outcome = if (plan == null) {
+            if (filled != null && filled.speedFallback) {
+                publishLog(logs, messages.watermarkFillSpeed(), progress = null)
+            }
+            outcome = if (filled == null) {
                 publishLog(logs, messages.watermarkFillFailed(), progress = null)
                 ConversionOutcome.Failure(
                     com.cuscus.ffmpeggui.core.engine.FailureReason.AI_MARKS_FAILED,
                     rendered.outputPath.substringAfterLast('/'),
                 )
             } else {
-                publishLog(logs, messages.watermarkFilled(plan.words, plan.stillCount, plan.frameByFrameCount), progress = null)
+                publishLog(
+                    logs,
+                    messages.watermarkFilled(filled.plan.words, filled.plan.stillCount, filled.plan.frameByFrameCount),
+                    progress = null,
+                )
                 outcome
             }
         }
