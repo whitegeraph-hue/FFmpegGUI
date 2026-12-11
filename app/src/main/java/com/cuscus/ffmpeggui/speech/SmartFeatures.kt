@@ -180,8 +180,23 @@ class SmartFeatures(
         .flatMapLatest { eraseStores.getValue(it).state }
         .stateIn(scope, SharingStarted.Eagerly, eraseStores.getValue(_eraseVariant.value).state.value)
 
+    /** Puts the eraser's bundled model in place the first time the app runs (see EraseModel). */
+    fun installBundledErase() {
+        eraseStores.getValue(EraseVariant.FAST).installBundled()
+    }
+
     /** Fills in what is painted over a picture. */
     val eraser = EraseEngine(context, marker) { _eraseVariant.value to eraseStores.getValue(_eraseVariant.value) }
+
+    /**
+     * True when [variant]'s model is on the phone and ready to run: the AI
+     * fills ask before they start, so a missing model is said before anything
+     * is rendered rather than after.
+     */
+    fun eraseInstalled(variant: EraseVariant): Boolean {
+        val store = eraseStores.getValue(variant)
+        return store.state.value is SpeechModelStore.State.Ready && store.file(SpeechModel.Role.ENCODER) != null
+    }
 
     /** Uses [variant] of the eraser from now on (the other one is let go of from memory). */
     fun chooseErase(variant: EraseVariant) {

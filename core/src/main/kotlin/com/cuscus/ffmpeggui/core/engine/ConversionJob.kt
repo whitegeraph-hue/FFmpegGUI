@@ -112,6 +112,15 @@ enum class FailureReason {
     /** The phone's storage filled up while FFmpeg was writing; the unfinished file is deleted. */
     STORAGE_FULL,
 
+    /** The AI fill's model is not on the phone: nothing was rendered, and the user imports it first. */
+    AI_MODEL_MISSING,
+
+    /** The AI fill needed more free memory than the phone had at that moment. */
+    AI_NOT_ENOUGH_MEMORY,
+
+    /** The AI fill itself failed (not the mark, not the format): the detail holds the file's name. */
+    AI_FILL_FAILED,
+
     /**
      * The project holds what an AI model made (a dub, the magic eraser) and the
      * file's format has no place for the marks that say so (EU AI Act, Article

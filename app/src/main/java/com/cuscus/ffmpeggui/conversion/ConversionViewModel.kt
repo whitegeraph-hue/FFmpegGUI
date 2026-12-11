@@ -52,6 +52,7 @@ import com.cuscus.ffmpeggui.core.engine.ConversionStage
 import com.cuscus.ffmpeggui.core.engine.CoverArtist
 import com.cuscus.ffmpeggui.erase.WatermarkAiFill
 import com.cuscus.ffmpeggui.core.erase.FillSupport
+import com.cuscus.ffmpeggui.erase.EraseVariant
 import com.cuscus.ffmpeggui.core.model.WatermarkMethod
 import com.cuscus.ffmpeggui.export.ExportNotifier
 import com.cuscus.ffmpeggui.export.ExportResult
@@ -153,6 +154,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -3242,9 +3244,22 @@ class ConversionViewModel(
             wantedMethod == WatermarkMethod.AI_FAST ||
             wantedMethod == WatermarkMethod.AI_BEST
         if (wantsAi) {
+            // The model is a file the user imports: without it nothing can be filled, and that
+            // is said before the render rather than after it.
+            val variant = if (wantedMethod == WatermarkMethod.AI_BEST) EraseVariant.PRECISE else EraseVariant.FAST
+            // The model ships in the app and lands on the first run: an export started in the
+            // first seconds of a fresh install waits for it instead of saying it is missing.
+            if (smart?.eraseInstalled(variant) != true) {
+                smart?.installBundledErase()
+                withTimeoutOrNull(30_000L) {
+                    while (smart?.eraseInstalled(variant) != true) delay(250L)
+                }
+            }
+            val modelReady = smart?.eraseInstalled(variant) == true
             val problem = when {
                 format.isImage -> messages.watermarkFillPicture()
                 !FillSupport.keepsFormat(format.extension) -> messages.watermarkFillFormat(format.extension)
+                !modelReady -> messages.watermarkFillModelMissing()
                 watermarkFill == null -> messages.watermarkFillFailed()
                 else -> null
             }
@@ -3296,6 +3311,7 @@ class ConversionViewModel(
         val rendered = outcome as? ConversionOutcome.Success
         if (aiFill && rendered != null) {
             publishLog(logs, messages.watermarkFilling(), progress = null)
+            var why = com.cuscus.ffmpeggui.core.engine.FailureReason.AI_FILL_FAILED
             val filled = try {
                 fill!!.fill(
                     path = rendered.outputPath,
@@ -3311,20 +3327,21 @@ class ConversionViewModel(
                 throw e
             } catch (e: Exception) {
                 android.util.Log.w("ConversionViewModel", "The AI fill could not be applied", e)
+                why = when (e) {
+                    is com.cuscus.ffmpeggui.erase.EraseEngine.ModelMissing ->
+                        com.cuscus.ffmpeggui.core.engine.FailureReason.AI_MODEL_MISSING
+                    is com.cuscus.ffmpeggui.erase.EraseEngine.NotEnoughMemory ->
+                        com.cuscus.ffmpeggui.core.engine.FailureReason.AI_NOT_ENOUGH_MEMORY
+                    else -> com.cuscus.ffmpeggui.core.engine.FailureReason.AI_FILL_FAILED
+                }
                 null
-            }
-            if (filled != null && !filled.marked) {
-                publishLog(logs, messages.watermarkFillUnmarked(), progress = null)
             }
             if (filled != null && filled.speedFallback) {
                 publishLog(logs, messages.watermarkFillSpeed(), progress = null)
             }
             outcome = if (filled == null) {
                 publishLog(logs, messages.watermarkFillFailed(), progress = null)
-                ConversionOutcome.Failure(
-                    com.cuscus.ffmpeggui.core.engine.FailureReason.AI_MARKS_FAILED,
-                    rendered.outputPath.substringAfterLast('/'),
-                )
+                ConversionOutcome.Failure(why, rendered.outputPath.substringAfterLast('/'))
             } else {
                 publishLog(
                     logs,
