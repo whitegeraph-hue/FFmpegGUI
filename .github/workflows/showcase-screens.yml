@@ -23,6 +23,9 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The shipped commit has to be in the clone to compare against.
+          fetch-depth: 0
 
       - name: The app is the shipped commit
         run: |
