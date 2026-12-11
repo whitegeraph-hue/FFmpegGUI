@@ -1,0 +1,84 @@
+# Runs the app's own AI fill inside the app process on the emulator, with the
+# real MI-GAN model, and keeps the log lines it writes. The editor's taps are
+# not automated: this proves the fill and its progress, not the gestures.
+name: Fill proof on the emulator
+
+on:
+  push:
+    branches:
+      - fill-proof
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fill:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out the build under test
+        uses: actions/checkout@v4
+        with:
+          ref: 998c1738823f0e988188734cddcce63f519ce889
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install the Android SDK packages
+        run: |
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SM" ] || SM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$SM" --sdk_root="$ANDROID_HOME" --licenses > /dev/null
+          "$SM" --sdk_root="$ANDROID_HOME" "platforms;android-37.1" "build-tools;37.0.0"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Fetch the pinned FFmpeg runtime
+        run: bash scripts/fetch-ffmpeg-kit-next.sh
+
+      - name: Build the app and the test APK
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Install it, give it the model, run the fill
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          disable-linux-hw-accel: false
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            git show 59ae50c17125eca8c39d9a3603c447e02fd6d679:app/src/main/assets/erase/migan_pipeline_v2.onnx > "$RUNNER_TEMP/migan.onnx"
+            sha256sum "$RUNNER_TEMP/migan.onnx"
+            adb root || true
+            sleep 6
+            adb shell mkdir -p /data/data/com.cuscus.ffmpeggui/files/erase/migan
+            adb push "$RUNNER_TEMP/migan.onnx" /data/data/com.cuscus.ffmpeggui/files/erase/migan/migan_pipeline_v2.onnx
+            UIDGID=$(adb shell stat -c '%u:%g' /data/data/com.cuscus.ffmpeggui | tr -d '\r')
+            adb shell chown -R "$UIDGID" /data/data/com.cuscus.ffmpeggui/files/erase
+            adb shell ls -l /data/data/com.cuscus.ffmpeggui/files/erase/migan/
+            adb shell am instrument -w -e class com.cuscus.ffmpeggui.WatermarkFillProofTest com.cuscus.ffmpeggui.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/instrument.txt"
+            adb logcat -d -s WMFILL | tee "$RUNNER_TEMP/wmfill.txt" || true
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fill-proof
+          path: |
+            ${{ runner.temp }}/instrument.txt
+            ${{ runner.temp }}/wmfill.txt
+          if-no-files-found: ignore
