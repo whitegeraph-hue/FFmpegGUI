@@ -1,0 +1,5 @@
+* The magic eraser's model is now a download inside the app, 28 MB
+* Settings > Smart features > Magic eraser has the button, with progress
+* The file is only installed if it matches its fingerprint
+* Importing the file by hand still works, for a phone with no data
+* The app uses the network for that download and nothing else
