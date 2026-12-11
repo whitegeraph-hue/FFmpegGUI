@@ -67,8 +67,8 @@ class StillShotTest {
     fun `the difference is the mean over the band only`() {
         val a = frame(100)
         val b = frame(100)
-        // One pixel in the band, 10 levels apart, of the band's own pixels.
-        b[10 * width + 10] = 110 shl 16 or (110 shl 8) or 110
+        // One pixel in the band (14, 14 is outside the box at 20..44 by 20..32), 10 levels apart.
+        b[14 * width + 14] = 110 shl 16 or (110 shl 8) or 110
         val band = StillShot.band(box, width, height, 8)!!
         val d = StillShot.difference(a, b, width, band, box)
         assertTrue(d > 0f)
@@ -114,5 +114,54 @@ class InpaintTimeTest {
     @Test
     fun `an estimate is rounded up, never beaten by the work`() {
         assertEquals("about 2 minutes", InpaintTime.words(61_000))
+    }
+}
+
+/** The path each clip takes, decided on that clip alone. */
+class ClipFillTest {
+
+    @Test
+    fun `a locked-off shot takes the still path`() {
+        val fill = ClipFill.decide(WatermarkMethod.AI_STILL, still = true, frames = 240)
+        assertEquals(FillPath.STILL, fill.path)
+        assertEquals(WatermarkMethod.AI_FAST, fill.method)
+        assertFalse(fill.fellBack)
+    }
+
+    @Test
+    fun `a shot that moves falls back, and says to what`() {
+        val fill = ClipFill.decide(WatermarkMethod.AI_STILL, still = false, frames = 240)
+        assertEquals(FillPath.EVERY_FRAME, fill.path)
+        assertEquals(ClipFill.FALLBACK, fill.method)
+        assertTrue(fill.fellBack)
+    }
+
+    @Test
+    fun `LaMa keeps the still path when the shot qualifies`() {
+        val fill = ClipFill.decide(WatermarkMethod.AI_BEST, still = true, frames = 90)
+        assertEquals(FillPath.STILL, fill.path)
+        assertEquals(WatermarkMethod.AI_BEST, fill.method)
+    }
+
+    @Test
+    fun `each clip decides for itself`() {
+        val still = ClipFill.decide(WatermarkMethod.AI_STILL, still = true, frames = 120)
+        val moving = ClipFill.decide(WatermarkMethod.AI_STILL, still = false, frames = 120)
+        assertEquals(FillPath.STILL, still.path)
+        assertEquals(FillPath.EVERY_FRAME, moving.path)
+        assertTrue(moving.estimateMillis > still.estimateMillis * 20)
+    }
+
+    @Test
+    fun `the still path is one fill, whatever the clip's length`() {
+        val short = ClipFill.decide(WatermarkMethod.AI_STILL, still = true, frames = 30)
+        val long = ClipFill.decide(WatermarkMethod.AI_STILL, still = true, frames = 3000)
+        assertEquals(short.estimateMillis, long.estimateMillis)
+    }
+
+    @Test
+    fun `fill and blur are never the still path`() {
+        assertFalse(ClipFill.decide(WatermarkMethod.FILL, still = true, frames = 60).fellBack)
+        assertEquals(FillPath.EVERY_FRAME, ClipFill.decide(WatermarkMethod.BLUR, still = true, frames = 60).path)
     }
 }
