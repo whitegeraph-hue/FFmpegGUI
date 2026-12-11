@@ -1,0 +1,4 @@
+* The progress now follows the fill frame by frame, with the rate and the time left
+* The bar moves with those frames instead of sitting at 99 per cent
+* The fill moves only the patch around the box, so it takes about 20 per cent less time
+* The estimate before it starts is now a floor, not a best case
