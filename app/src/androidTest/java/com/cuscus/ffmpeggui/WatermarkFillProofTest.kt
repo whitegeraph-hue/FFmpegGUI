@@ -1,9 +1,11 @@
 package com.cuscus.ffmpeggui
 
+import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import com.cuscus.ffmpeggui.conversion.ConversionMessages
+import com.cuscus.ffmpeggui.erase.EraseVariant
 import com.cuscus.ffmpeggui.core.erase.FillPath
 import com.cuscus.ffmpeggui.core.erase.InpaintTime
 import com.cuscus.ffmpeggui.core.model.Effects
@@ -12,6 +14,7 @@ import com.cuscus.ffmpeggui.core.model.WatermarkMethod
 import com.cuscus.ffmpeggui.core.timeline.Clip
 import com.cuscus.ffmpeggui.core.timeline.Timeline
 import java.io.File
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,14 +40,17 @@ class WatermarkFillProofTest {
         testAssets.open("ci-test-video.mp4").use { src -> input.outputStream().use { src.copyTo(it) } }
         Log.i(TAG, "INPUT bytes=${input.length()}")
 
-        // The model the fill needs, put where the app keeps it: the same file the
-        // app's own download installs, from this test's assets, hash checked below.
-        val model = File(File(context.filesDir, "erase/migan"), "migan_pipeline_v2.onnx")
-        if (!model.isFile) {
-            model.parentFile?.mkdirs()
+        // The model the fill needs, installed through the app's own import path
+        // (the same one the Settings button ends in), from the pinned file.
+        val smart = app.container.smartFeatures
+        if (!smart.eraseInstalled(EraseVariant.FAST)) {
+            val model = File(context.cacheDir, "migan_pipeline_v2.onnx")
             testAssets.open("migan_pipeline_v2.onnx").use { src -> model.outputStream().use { src.copyTo(it) } }
+            smart.eraseStores.getValue(EraseVariant.FAST).import(listOf(Uri.fromFile(model)))
+            val deadline = SystemClock.elapsedRealtime() + 120_000
+            while (!smart.eraseInstalled(EraseVariant.FAST) && SystemClock.elapsedRealtime() < deadline) delay(500)
         }
-        Log.i(TAG, "MODEL bytes=${model.length()} path=${model.absolutePath}")
+        Log.i(TAG, "MODEL ready=${smart.eraseInstalled(EraseVariant.FAST)}")
 
         val messages = ConversionMessages(context.resources)
         val timeline = Timeline(listOf(Clip(id = "c0", sourceId = "s0", startMs = 0L, endMs = 3_000L)))
