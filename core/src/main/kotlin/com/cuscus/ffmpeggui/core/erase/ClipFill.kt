@@ -43,7 +43,7 @@ data class ClipFill(
          * for: MI-GAN, the practical one on a phone and on a laptop's own
          * graphics. LaMa stays what he chooses for a short clip on purpose.
          */
-        const val FALLBACK = WatermarkMethod.AI_FAST
+        val FALLBACK = WatermarkMethod.AI_FAST
 
         /**
          * The path [method] takes for one clip of [frames], given whether that
