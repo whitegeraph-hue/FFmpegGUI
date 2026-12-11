@@ -79,8 +79,8 @@ jobs:
             -out "$work/keybundle.tar" -pass env:SIGNING_KEY_PASSPHRASE
           tar -xf "$work/keybundle.tar" -C "$work/restored"
           ks="$work/restored/ffmpeggui-release.jks"
-          # inside.txt names the keystore's own password: its last word is it.
-          kspass="$(tr -s '[:space:]' '\n' < "$work/restored/inside.txt" | grep -v '^$' | tail -1)"
+          # inside.txt names the keystore's own password on its own line.
+          kspass="$(grep -i '^keystore password:' "$work/restored/inside.txt" | cut -d: -f2- | tr -d '[:space:]')"
           printf '%s\n' "$kspass" > "$work/ks1.txt"
           printf '%s\n' "$kspass" > "$work/ks2.txt"
           bt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
