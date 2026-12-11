@@ -6,17 +6,24 @@ import com.cuscus.ffmpeggui.core.model.WatermarkMethod
  * How long filling a clip in frame by frame will take, said in plain time
  * before it starts: a percentage that means nothing to anyone, or a spinner
  * that never ends, is not an answer on a phone. The numbers are per frame of
- * the model's square, measured rather than guessed: MI-GAN about a second a
- * frame and LaMa several, on a phone's processor with the app's own kernels.
+ * the model's square, measured rather than guessed: MI-GAN several seconds a
+ * frame and LaMa more, on a phone's processor with the app's own kernels. They
+ * are floors, not best cases: a phone slower than the one measured still fits
+ * under them.
  * Pure, tested.
  */
 object InpaintTime {
 
-    /** MI-GAN on a phone's processor, one frame of the 512 square: under a second, taken with room. */
-    const val FAST_MS_PER_FRAME = 900L
+    /**
+     * MI-GAN on a phone's processor, one frame of the 512 square, with the frame
+     * taken out and put back: three seconds. Measured, not hoped for: a real
+     * phone did a 15 second clip (450 frames) in over 26 minutes, which is 3.5
+     * seconds a frame, and that is the floor this says out loud.
+     */
+    const val FAST_MS_PER_FRAME = 3_500L
 
     /** LaMa on a phone's processor: seconds a frame (208 MB of weights, 51 million of them). */
-    const val BEST_MS_PER_FRAME = 6_000L
+    const val BEST_MS_PER_FRAME = 12_000L
 
     /** Taking the frames out and putting them back: about this much, whatever the clip. */
     const val OVERHEAD_MS = 5_000L

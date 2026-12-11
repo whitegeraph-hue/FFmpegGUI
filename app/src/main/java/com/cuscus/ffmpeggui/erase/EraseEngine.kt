@@ -73,7 +73,12 @@ class EraseEngine(
     private val _inMemory = MutableStateFlow(false)
     val inMemory: StateFlow<Boolean> = _inMemory.asStateFlow()
 
-    val threads: Int = (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 4)
+    /**
+     * The processors the model may use: every one but one, up to six. Leaving two
+     * idle cost about a fifth of the model's speed on a phone with eight; the
+     * frame's own reading and writing happens between frames, not during them.
+     */
+    val threads: Int = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
 
     /** The picture at [uri] with what [maskPath] marks (its alpha above half) filled in: a new PNG. */
     suspend fun erase(uri: Uri, maskPath: String): File = withContext(Dispatchers.Default) {

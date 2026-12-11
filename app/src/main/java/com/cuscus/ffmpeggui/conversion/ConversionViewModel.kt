@@ -52,6 +52,7 @@ import com.cuscus.ffmpeggui.core.engine.ConversionStage
 import com.cuscus.ffmpeggui.core.engine.CoverArtist
 import com.cuscus.ffmpeggui.erase.WatermarkAiFill
 import com.cuscus.ffmpeggui.core.erase.FillSupport
+import com.cuscus.ffmpeggui.core.erase.InpaintTime
 import com.cuscus.ffmpeggui.erase.EraseVariant
 import com.cuscus.ffmpeggui.core.model.WatermarkMethod
 import com.cuscus.ffmpeggui.export.ExportNotifier
@@ -3302,6 +3303,25 @@ class ConversionViewModel(
         val rendered = outcome as? ConversionOutcome.Success
         if (aiFill && rendered != null) {
             publishLog(logs, messages.watermarkFilling(), progress = null)
+            // The fill is its own job, after the export: it gets its own bar, its own count and
+            // its own estimate, rather than a percentage of something already finished.
+            val fillStartedAt = SystemClock.elapsedRealtime()
+            var lastSaid = 0L
+            val fillProgress: (Int, Int) -> Unit = { done, total ->
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastSaid >= FILL_REPORT_EVERY_MS || done == total) {
+                    lastSaid = now
+                    val elapsed = now - fillStartedAt
+                    val each = if (done > 0) elapsed / done else 0L
+                    val left = ((total - done).coerceAtLeast(0) * each)
+                    publishLog(
+                        logs,
+                        messages.watermarkFillProgress(done, total, each, InpaintTime.words(left)),
+                        progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null,
+                    )
+                    if (total > 0) exportNotifier.progress((done.toFloat() / total).coerceIn(0f, 1f))
+                }
+            }
             var why = com.cuscus.ffmpeggui.core.engine.FailureReason.AI_FILL_FAILED
             val filled = try {
                 fill!!.fill(
@@ -3311,8 +3331,7 @@ class ConversionViewModel(
                     timeline = settings.timeline,
                     whole = settings.wholeEffects,
                     trimStartMs = settings.trimStartMs,
-                    // The fill is the export's last stretch: the bar keeps moving forward, never back.
-                    onProgress = { fraction -> exportNotifier.progress(0.95f + 0.05f * fraction) },
+                    onProgress = { done, total -> fillProgress(done, total) },
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -4790,6 +4809,8 @@ class ConversionViewModel(
     }
 
     companion object {
+        /** How often the fill says where it is: often enough to move, not so often as to flood. */
+        private const val FILL_REPORT_EVERY_MS = 2_000L
         private const val DEFAULT_INPUT_NAME = "input"
         private const val FOLLOW_CROP_SAMPLE_HEIGHT = 360
 

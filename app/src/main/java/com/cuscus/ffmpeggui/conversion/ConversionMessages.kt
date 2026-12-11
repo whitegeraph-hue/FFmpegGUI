@@ -41,6 +41,10 @@ class ConversionMessages(private val resources: Resources) {
     fun watermarkFilled(words: String, still: Int, everyFrame: Int): String =
         resources.getString(R.string.watermark_filled, words, still, everyFrame)
 
+    /** Said while the model fills the frames in: where it is, how fast, and how long is left. */
+    fun watermarkFillProgress(done: Int, total: Int, eachMs: Long, left: String): String =
+        resources.getString(R.string.watermark_fill_progress, done, total, eachMs / 1000.0, left)
+
     /** Said when a speed change kept the fill from reusing one fill per clip. */
     fun watermarkFillSpeed(): String = resources.getString(R.string.watermark_fill_speed)
 

@@ -60,7 +60,7 @@ class WatermarkAiFill(
         whole: Effects = Effects(),
         trimStartMs: Long = 0L,
         onNote: (String) -> Unit = {},
-        onProgress: (Float) -> Unit = {},
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): Filled? = withContext(Dispatchers.IO) {
         val file = File(path)
         val uri = Uri.fromFile(file).toString()
@@ -87,9 +87,7 @@ class WatermarkAiFill(
             output = filled,
             fps = fps,
             plan = plan,
-            onProgress = { done, total, _ ->
-                onProgress(if (total > 0) done.toFloat() / total else 0f)
-            },
+            onProgress = { done, total, _ -> onProgress(done, total) },
         ) { picture -> eraser.fillFrame(variant, picture, box) }
         if (result !is ExecutionResult.Success) {
             filled.delete()
