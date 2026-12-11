@@ -29,6 +29,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -85,6 +86,13 @@ fun CropOverlay(
     modifier: Modifier = Modifier,
     /** True as a finger takes the frame, false as the last one leaves it. */
     onHeldChange: (Boolean) -> Unit = {},
+    /**
+     * The smallest the frame may be drawn: a share of the picture's shorter
+     * side, and a floor in dp so a finger can still hold it. A crop keeps the
+     * defaults; a watermark box is drawn far smaller, and asks for less.
+     */
+    minShare: Float = MIN_SHARE,
+    minSideDp: Dp = MIN_SIDE,
 ) {
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var held by remember { mutableStateOf<CropHandle?>(null) }
@@ -137,7 +145,7 @@ fun CropOverlay(
                     currentOnHeld(true)
                     haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                     val ratio = if (start.height > 0f) start.width / start.height else 1f
-                    val minSide = max(MIN_SIDE.toPx(), min(w, h) * MIN_SHARE)
+                    val minSide = max(minSideDp.toPx(), min(w, h) * minShare)
                     val snap = SNAP_DISTANCE.toPx()
                     var snapped = false
                     var pinchFrom: Rect? = null

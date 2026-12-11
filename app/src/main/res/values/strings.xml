@@ -298,6 +298,7 @@
     <string name="watermark_fill_speed">A clip plays at a different speed, so the box was filled on every frame rather than once per clip</string>
     <string name="watermark_fill_format">The AI fill cannot keep a %1$s file as it is, and nothing will be turned into another format. Choose MP4 or MKV, or use Fill or Blur.</string>
     <string name="watermark_fill_picture">The AI fill is for video. For a picture, use the magic eraser.</string>
+    <string name="watermark_fill_unmarked">The export is finished and kept. The marker saying a model filled part of it could not be added to this file.</string>
     <string name="watermark_filling">Filling the watermark box with a model</string>
     <string name="watermark_filled">AI fill done, %1$s: %2$d filled once, %3$d frame by frame</string>
     <string name="watermark_fill_failed">The AI fill could not be applied, so nothing was kept</string>

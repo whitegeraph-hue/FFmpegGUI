@@ -96,7 +96,12 @@ data class Watermark(
         const val DEFAULT_WIDTH = 0.30f
         const val DEFAULT_HEIGHT = 0.13f
 
-        /** A box is never thinner than this fraction of the frame's side. */
-        const val MIN_SIDE = 0.02f
+        /**
+         * A box is never thinner than this fraction of the frame's side: about
+         * eight pixels across a 1280 wide frame, which is under a small logo
+         * and still what delogo fills sensibly. A watermark box is drawn far
+         * smaller than a crop, which keeps its own, much larger, minimum.
+         */
+        const val MIN_SIDE = 0.006f
     }
 }

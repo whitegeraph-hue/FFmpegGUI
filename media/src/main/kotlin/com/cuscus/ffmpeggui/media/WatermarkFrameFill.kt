@@ -45,6 +45,7 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
         output: File,
         fps: Double,
         plan: FillPlan,
+        tags: List<String> = emptyList(),
         onProgress: (done: Int, total: Int, slot: ClipFillSlot?) -> Unit = { _, _, _ -> },
         fill: suspend (Bitmap) -> Bitmap,
     ): ExecutionResult {
@@ -85,7 +86,9 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
                 kept.values.forEach { it.recycle() }
                 kept.clear()
             }
-            return executor.execute(WatermarkFill.encode(input, frames.absolutePath, fps, output.absolutePath)) { }
+            return executor.execute(
+                WatermarkFill.encode(input, frames.absolutePath, fps, output.absolutePath, tags),
+            ) { }
         } finally {
             work.deleteRecursively()
         }

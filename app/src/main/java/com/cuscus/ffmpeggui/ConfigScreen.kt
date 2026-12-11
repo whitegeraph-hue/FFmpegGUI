@@ -1115,6 +1115,9 @@ fun ConfigScreen(
     val wholeItems = if (audioMode) audioWholeItems else listOfNotNull(
         splitHere,
         freezeHere,
+        // A box over a logo, taken away in the export: near the front of the row,
+        // where he can see it without scrolling (it is the newest thing here).
+        if (gifMode) null else item(EditorTool.WATERMARK, null),
         item(EditorTool.TRIM_ALL, null),
         item(EditorTool.SMART_CUTS, null),
         item(EditorTool.SMART_SCENES, null),
@@ -1145,8 +1148,6 @@ fun ConfigScreen(
         // A GIF holds no HDR.
         if (gifMode) null else item(EditorTool.HDR, null),
         item(EditorTool.STABILIZE, null),
-        // A box over a logo, taken away in the export.
-        if (gifMode) null else item(EditorTool.WATERMARK, null),
         item(EditorTool.TRANSFORM, null),
         item(EditorTool.SPEED, null),
         item(EditorTool.FADE, null),

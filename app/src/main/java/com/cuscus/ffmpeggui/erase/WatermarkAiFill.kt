@@ -46,7 +46,12 @@ class WatermarkAiFill(
      * it from reusing one fill per clip ([speedFallback]), which the export
      * says out loud rather than leaving the user to wonder why it was slow.
      */
-    data class Filled(val plan: FillPlan, val speedFallback: Boolean)
+    data class Filled(
+        val plan: FillPlan,
+        val speedFallback: Boolean,
+        /** False when the file could not be made to say a model filled part of it (kept anyway). */
+        val marked: Boolean,
+    )
 
     /**
      * [path] filled in where [watermark]'s box is, with [method]'s model, for
@@ -81,6 +86,10 @@ class WatermarkAiFill(
         // Said before the work starts, in plain time: he will not wait without knowing how long.
         onNote(plan.words)
         val variant = if (method == WatermarkMethod.AI_BEST) EraseVariant.PRECISE else EraseVariant.FAST
+        // The disclosure is written by the muxer with the picture, not added to the file
+        // afterwards: a container that will not take a box at its end still takes its tags.
+        val disclosure = AiDisclosure(pictures = true)
+        val tags = AiSeal.tagArguments(disclosure, file.extension.lowercase())
         val filled = File(file.parentFile, "${file.nameWithoutExtension}-filled.${file.extension}")
         filled.delete()
         val result = frameFill.fill(
@@ -88,6 +97,7 @@ class WatermarkAiFill(
             output = filled,
             fps = fps,
             plan = plan,
+            tags = tags,
             onProgress = { done, total, _ ->
                 onProgress(if (total > 0) done.toFloat() / total else 0f)
             },
@@ -100,14 +110,18 @@ class WatermarkAiFill(
             filled.copyTo(file, overwrite = true)
             filled.delete()
         }
-        // In the file's own metadata, never in its frames: a mark in the corner of
+        // The XMP packet where the format keeps one, on top of the muxer's tags. Best
+        // effort: a file is never thrown away over a label, and a mark in the corner of
         // his own footage is the one thing he would not accept.
-        when (AiSeal.mark(file, AiDisclosure(pictures = true), AiDisclosure.COMPOSITE)) {
-            AiSeal.Marked.WRITTEN, AiSeal.Marked.TAGS_ONLY -> Unit
-            AiSeal.Marked.NO_PLACE, AiSeal.Marked.FAILED -> throw NotFilled()
+        val written = AiSeal.mark(file, disclosure, AiDisclosure.COMPOSITE)
+        val marked = when (written) {
+            AiSeal.Marked.WRITTEN, AiSeal.Marked.TAGS_ONLY -> true
+            AiSeal.Marked.NO_PLACE, AiSeal.Marked.FAILED -> false
         }
+        // Kept for the log of a build that meets a file it cannot mark: which of the two it was.
+        if (!marked) android.util.Log.w("WatermarkAiFill", "The AI XMP packet was not written ($written)")
         onNote("AI fill applied")
-        Filled(plan, speedFallback = speed && method == WatermarkMethod.AI_STILL)
+        Filled(plan, speedFallback = speed && method == WatermarkMethod.AI_STILL, marked = marked)
     }
 
     private companion object {

@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
 internal data class WatermarkBox(val x: Int, val y: Int, val width: Int, val height: Int)
 
 /** A box thinner than this, either way, takes nothing away worth the filter. */
-private const val MIN_BOX_PIXELS = 4
+internal const val MIN_BOX_PIXELS = 4
 
 /**
  * The box in pixels of a [frameWidth] × [frameHeight] frame, or null when the
@@ -41,9 +41,12 @@ internal fun Watermark.boxIn(
     if (freeWidth < MIN_BOX_PIXELS || freeHeight < MIN_BOX_PIXELS) return null
     var width = (box.width * frameWidth).roundToInt().coerceIn(MIN_BOX_PIXELS, freeWidth)
     var height = (box.height * frameHeight).roundToInt().coerceIn(MIN_BOX_PIXELS, freeHeight)
+    // Whole chroma pairs, rounded up: a box he drew small still lands on
+    // something delogo takes, rather than being refused or made thinner than
+    // he asked for.
     if (evenAligned) {
-        width = (width / 2 * 2).coerceAtLeast(MIN_BOX_PIXELS)
-        height = (height / 2 * 2).coerceAtLeast(MIN_BOX_PIXELS)
+        width = (((width + 1) / 2) * 2).coerceAtMost(freeWidth / 2 * 2).coerceAtLeast(MIN_BOX_PIXELS)
+        height = (((height + 1) / 2) * 2).coerceAtMost(freeHeight / 2 * 2).coerceAtLeast(MIN_BOX_PIXELS)
     }
     var x = (box.left * frameWidth).roundToInt().coerceIn(margin, frameWidth - margin - width)
     var y = (box.top * frameHeight).roundToInt().coerceIn(margin, frameHeight - margin - height)
