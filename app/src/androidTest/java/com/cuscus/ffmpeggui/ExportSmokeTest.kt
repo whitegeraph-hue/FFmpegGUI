@@ -111,85 +111,111 @@ class ExportSmokeTest {
 
     @Test
     fun previewReportsSameMediaAtOneTwoFourAndEightClips() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
         val first = File(context.cacheDir, "ci-preview-bench.mp4")
         testAssets.open("ci-test-video.mp4").use { src -> first.outputStream().use { src.copyTo(it) } }
         val url = android.net.Uri.fromFile(first)
         val main = android.os.Handler(android.os.Looper.getMainLooper())
-        for (count in listOf(1, 2, 4, 8)) {
-            val finishes = java.util.concurrent.CountDownLatch(1)
-            val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
-            main.post {
-                try {
-                    val preview = com.cuscus.ffmpeggui.preview.EditorPreviewPlayer(context)
-                    val texture = android.graphics.SurfaceTexture(false).apply { setDefaultBufferSize(640, 360) }
-                    val surface = android.view.Surface(texture)
-                    val frames = java.util.concurrent.atomic.AtomicInteger()
-                    preview.videoPlayer.setVideoSurface(surface)
-                    preview.videoPlayer.setVideoFrameMetadataListener { _, _, _, _ ->
-                        frames.incrementAndGet()
+        val ready = java.util.concurrent.CountDownLatch(1)
+        val surfaceRef = java.util.concurrent.atomic.AtomicReference<android.view.Surface>()
+        androidx.test.core.app.ActivityScenario.launch(androidx.activity.ComponentActivity::class.java).use { activity ->
+            activity.onActivity { host ->
+                val view = android.view.SurfaceView(host)
+                view.holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                        surfaceRef.set(holder.surface)
+                        ready.countDown()
                     }
-                    val duration = 8000L
-                    val spans = (0 until count).map { i ->
-                        com.cuscus.ffmpeggui.preview.PreviewClip(url, i * duration / count, (i + 1) * duration / count, duration)
-                    }
-                    preview.setSequence(spans, List(count) { com.cuscus.ffmpeggui.preview.ClipLevels() })
-                    val created = android.os.SystemClock.elapsedRealtime()
-                    var started = 0L
-                    var baseline = 0
-                    var droppedBaseline = 0
-                    val samples = LongArray(count)
-                    val ticksNs = LongArray(count)
-                    val buffered = IntArray(count)
-                    fun finish() {
-                        preview.videoPlayer.clearVideoSurface()
-                        preview.release()
-                        surface.release()
-                        texture.release()
-                        finishes.countDown()
-                    }
-                    val probe = object : Runnable {
-                        override fun run() {
-                            try {
-                                val now = android.os.SystemClock.elapsedRealtime()
-                                if (started == 0L && preview.videoPlayer.playbackState == androidx.media3.common.Player.STATE_READY) {
-                                    baseline = frames.get()
-                                    droppedBaseline = preview.videoPlayer.videoDecoderCounters?.droppedBufferCount ?: 0
-                                    started = now
-                                    preview.play()
-                                }
-                                val ts = System.nanoTime()
-                                val snapshot = preview.tick()
-                                val segment = snapshot.segment.coerceIn(0, count - 1)
-                                if (started != 0L) {
-                                    samples[segment]++
-                                    ticksNs[segment] += System.nanoTime() - ts
-                                    if (preview.videoPlayer.playbackState == androidx.media3.common.Player.STATE_BUFFERING) buffered[segment]++
-                                }
-                                if ((started != 0L && now - started >= 7600L) || now - created >= 16000L) {
-                                    check(started > 0) { "decoder never became ready for $count clips" }
-                                    val wall = now - started
-                                    val perClipUs = samples.indices.map { i -> if (samples[i] == 0L) 0 else ticksNs[i] / samples[i] / 1000L }
-                                    val rendered = frames.get() - baseline
-                                    val dropped = (preview.videoPlayer.videoDecoderCounters?.droppedBufferCount ?: 0) - droppedBaseline
-                                    android.util.Log.i("CI-A11Y", "PREVIEW clips=$count fps=25 prepareMs=${started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()}")
-                                    check(rendered > 0) { "no frames were scheduled on the video surface" }
+                    override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+                    override fun surfaceDestroyed(holder: android.view.SurfaceHolder) = Unit
+                })
+                host.setContentView(view)
+            }
+            assertTrue("preview surface never created", ready.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            for (count in listOf(1, 2, 4, 8)) {
+                val finishes = java.util.concurrent.CountDownLatch(1)
+                val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
+                main.post {
+                    try {
+                        val preview = com.cuscus.ffmpeggui.preview.EditorPreviewPlayer(context)
+                        val frames = java.util.concurrent.atomic.AtomicInteger()
+                        preview.videoPlayer.setVideoSurface(checkNotNull(surfaceRef.get()))
+                        preview.videoPlayer.setVideoFrameMetadataListener { _, _, _, _ ->
+                            frames.incrementAndGet()
+                        }
+                        val decoderInitMs = mutableListOf<Long>()
+                        var decodeOffsetUs = 0L
+                        var decodeOffsetFrames = 0
+                        preview.videoPlayer.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                            override fun onVideoDecoderInitialized(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                                decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                                decoderInitMs.add(initializationDurationMs)
+                            }
+                            override fun onVideoFrameProcessingOffset(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                                totalProcessingOffsetUs: Long, frameCount: Int) {
+                                decodeOffsetUs += totalProcessingOffsetUs
+                                decodeOffsetFrames += frameCount
+                            }
+                        })
+                        val duration = 8000L
+                        val spans = (0 until count).map { i ->
+                            com.cuscus.ffmpeggui.preview.PreviewClip(url, i * duration / count, (i + 1) * duration / count, duration)
+                        }
+                        preview.setSequence(spans, List(count) { com.cuscus.ffmpeggui.preview.ClipLevels() })
+                        val created = android.os.SystemClock.elapsedRealtime()
+                        var started = 0L
+                        var baseline = 0
+                        var droppedBaseline = 0
+                        val samples = LongArray(count)
+                        val ticksNs = LongArray(count)
+                        val buffered = IntArray(count)
+                        fun finish() {
+                            preview.videoPlayer.clearVideoSurface()
+                            preview.release()
+                            finishes.countDown()
+                        }
+                        val probe = object : Runnable {
+                            override fun run() {
+                                try {
+                                    val now = android.os.SystemClock.elapsedRealtime()
+                                    if (started == 0L && preview.videoPlayer.playbackState == androidx.media3.common.Player.STATE_READY) {
+                                        baseline = frames.get()
+                                        droppedBaseline = preview.videoPlayer.videoDecoderCounters?.droppedBufferCount ?: 0
+                                        started = now
+                                        preview.play()
+                                    }
+                                    val ts = System.nanoTime()
+                                    val snapshot = preview.tick()
+                                    val segment = snapshot.segment.coerceIn(0, count - 1)
+                                    if (started != 0L) {
+                                        samples[segment]++
+                                        ticksNs[segment] += System.nanoTime() - ts
+                                        if (preview.videoPlayer.playbackState == androidx.media3.common.Player.STATE_BUFFERING) buffered[segment]++
+                                    }
+                                    if ((started != 0L && now - started >= 7600L) || now - created >= 16000L) {
+                                        check(started > 0) { "decoder never became ready for $count clips" }
+                                        val wall = now - started
+                                        val perClipUs = samples.indices.map { i -> if (samples[i] == 0L) 0 else ticksNs[i] / samples[i] / 1000L }
+                                        val rendered = frames.get() - baseline
+                                        val dropped = (preview.videoPlayer.videoDecoderCounters?.droppedBufferCount ?: 0) - droppedBaseline
+                                        android.util.Log.i("CI-A11Y", "PREVIEW clips=$count fps=25 prepareMs=${started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()} decoderInitMs=$decoderInitMs offsetUs=$decodeOffsetUs offsetFrames=$decodeOffsetFrames")
+                                        check(rendered > 0) { "no frames were scheduled on the video surface" }
+                                        finish()
+                                    } else main.postDelayed(this, 16L)
+                                } catch (e: Throwable) {
+                                    failure.set(e)
                                     finish()
-                                } else main.postDelayed(this, 16L)
-                            } catch (e: Throwable) {
-                                failure.set(e)
-                                finish()
+                                }
                             }
                         }
+                        main.post(probe)
+                    } catch (e: Throwable) {
+                        failure.set(e)
+                        finishes.countDown()
                     }
-                    main.post(probe)
-                } catch (e: Throwable) {
-                    failure.set(e)
-                    finishes.countDown()
                 }
+                assertTrue("preview benchmark timed out ($count clips)", finishes.await(20, java.util.concurrent.TimeUnit.SECONDS))
+                failure.get()?.let { throw it }
             }
-            assertTrue("preview benchmark timed out ($count clips)", finishes.await(20, java.util.concurrent.TimeUnit.SECONDS))
-            failure.get()?.let { throw it }
         }
     }
 
