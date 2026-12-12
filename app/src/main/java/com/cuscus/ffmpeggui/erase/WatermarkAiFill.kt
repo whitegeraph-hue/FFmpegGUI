@@ -79,7 +79,10 @@ class WatermarkAiFill(
         } else {
             emptyMap()
         }
-        val plan = FillPlan.of(timeline, method, emptyMap(), still, onlyClip = onlyClip)
+        // The frames each clip really has, at the file's own rate: the plan's estimate and
+        // the count the progress is said in both come from these, not from an assumed 30 fps.
+        val frames = timeline.clips.associate { it.id to FillPlan.frames(it.lengthMs, fps) }
+        val plan = FillPlan.of(timeline, method, frames, still, onlyClip = onlyClip)
         // Said before the work starts, in plain time: he will not wait without knowing how long.
         onNote(plan.words)
         val variant = if (method == WatermarkMethod.AI_BEST) EraseVariant.PRECISE else EraseVariant.FAST
