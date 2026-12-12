@@ -159,6 +159,12 @@ class ExportSmokeTest {
                         val attached = checkNotNull(surfaceRef.get())
                         preview.videoPlayer.setVideoSurface(attached)
                         val player = preview.videoPlayer
+                        var seeks = 0
+                        var rateChanges = 0
+                        preview.onPreviewCommand = { kind, arguments ->
+                            if (kind == "seekTo") seeks++ else rateChanges++
+                            android.util.Log.i("CI-A11Y", "PREVIEW_COMMAND t=${android.os.SystemClock.elapsedRealtime()} clips=$count prewarm=$prewarm inplace=$splitInPlace $kind $arguments")
+                        }
                         val playerId = System.identityHashCode(player)
                         val surfaceId = System.identityHashCode(attached)
                         preview.videoPlayer.setVideoFrameMetadataListener { _, _, _, _ ->
@@ -243,7 +249,7 @@ class ExportSmokeTest {
                                     val segment = snapshot.segment.coerceIn(0, count - 1)
                                     if (started != 0L) {
                                         if (now - started >= nextProbeMs) {
-                                            android.util.Log.i("CI-A11Y", "PREVIEW_TRACE count=$count prewarm=$prewarm inplace=$splitInPlace ms=${now - started} item=${player.currentMediaItemIndex}/${player.mediaItemCount} position=${player.currentPosition} buffered=${player.bufferedPosition} totalBuffered=${player.totalBufferedDuration} ready=${player.playWhenReady} state=${player.playbackState} playing=${player.isPlaying} suppression=${player.playbackSuppressionReason} valid=${attached.isValid} sameSurface=${surfaceRef.get() === attached} player=$playerId frameCalls=${frames.get() - baseline}")
+                                            android.util.Log.i("CI-A11Y", "PREVIEW_TRACE count=$count prewarm=$prewarm inplace=$splitInPlace ms=${now - started} item=${player.currentMediaItemIndex}/${player.mediaItemCount} position=${player.currentPosition} buffered=${player.bufferedPosition} totalBuffered=${player.totalBufferedDuration} ready=${player.playWhenReady} state=${player.playbackState} playing=${player.isPlaying} suppression=${player.playbackSuppressionReason} speed=${player.playbackParameters.speed} editorOutputMs=${snapshot.outputMs} editorMediaMs=${snapshot.mediaMs} seeks=$seeks rateChanges=$rateChanges valid=${attached.isValid} sameSurface=${surfaceRef.get() === attached} player=$playerId frameCalls=${frames.get() - baseline}")
                                             nextProbeMs += 1000L
                                         }
                                         samples[segment]++
@@ -259,7 +265,7 @@ class ExportSmokeTest {
                                         val dropped = (counters?.droppedBufferCount ?: 0) - droppedBaseline
                                         val offsetUs = counters?.totalVideoFrameProcessingOffsetUs ?: decodeOffsetUs
                                         val offsetFrames = counters?.videoFrameProcessingOffsetCount ?: decodeOffsetFrames
-                                        android.util.Log.i("CI-A11Y", "PREVIEW clips=$count prewarm=$prewarm inplace=$splitInPlace fps=25 prepareMs=${if (started == 0L) -1L else started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$scheduled rendered=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()} decoderInitMs=$decoderInitMs offsetUs=$offsetUs offsetFrames=$offsetFrames states=$states error=$error")
+                                        android.util.Log.i("CI-A11Y", "PREVIEW clips=$count prewarm=$prewarm inplace=$splitInPlace fps=25 prepareMs=${if (started == 0L) -1L else started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$scheduled rendered=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()} decoderInitMs=$decoderInitMs offsetUs=$offsetUs offsetFrames=$offsetFrames seeks=$seeks rateChanges=$rateChanges states=$states error=$error")
                                         finish()
                                     } else main.postDelayed(this, 16L)
                                 } catch (e: Throwable) {

@@ -268,6 +268,8 @@ class EditorPreviewPlayer(context: Context, prewarmVideo: Boolean = true) {
     }
 
     /** Invoked with the decoded frame size whenever it changes. */
+    internal var onPreviewCommand: ((kind: String, arguments: String) -> Unit)? = null
+
     var onVideoSize: ((width: Int, height: Int) -> Unit)? = null
 
     /** Invoked when the system paused the preview (see the class notes); it is paused already. */
@@ -644,6 +646,7 @@ class EditorPreviewPlayer(context: Context, prewarmVideo: Boolean = true) {
 
     fun release() {
         endScrub()
+        onPreviewCommand = null
         onVideoSize = null
         onInterrupted = null
         videoPlayer.removeListener(videoListener)
@@ -767,6 +770,7 @@ class EditorPreviewPlayer(context: Context, prewarmVideo: Boolean = true) {
             appliedPitch = pitch
             // Speed and pitch apart: the player keeps the pitch when only the speed changes.
             videoPlayer.playbackParameters = PlaybackParameters(rate, androidPitch(pitch))
+            onPreviewCommand?.invoke("playbackParameters", "speed=$rate pitch=${androidPitch(pitch)}")
             if (diagnosing) DebugBench.rate.floatValue = rate
         }
         videoPlayer.playWhenReady = true
@@ -993,7 +997,9 @@ class EditorPreviewPlayer(context: Context, prewarmVideo: Boolean = true) {
 
     /** Puts the main player on [point] (its item starts after the clip's head: the head shows its first frame). */
     private fun seekPlayer(point: MediaPoint) {
-        videoPlayer.seekTo(point.segment, (point.offsetMs - appliedHeads.getOrElse(point.segment) { 0L }).coerceAtLeast(0L))
+        val offset = (point.offsetMs - appliedHeads.getOrElse(point.segment) { 0L }).coerceAtLeast(0L)
+        onPreviewCommand?.invoke("seekTo", "item=${point.segment} offsetMs=$offset positionMs=${videoPlayer.currentPosition}")
+        videoPlayer.seekTo(point.segment, offset)
     }
 
     private fun currentMediaMs(): Long {
