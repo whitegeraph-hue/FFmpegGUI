@@ -230,7 +230,9 @@ internal class StemMixProcessor(private val levels: () -> Pair<Float, Float>) : 
  * from the key frame before the clip's start) on the same decoder.
  */
 @OptIn(UnstableApi::class)
-internal fun processingPlayer(context: Context, vararg processors: AudioProcessor, prewarm: Boolean = false, tap: SpectrumTap? = null): ExoPlayer {
+internal fun processingPlayer(context: Context, vararg processors: AudioProcessor, prewarm: Boolean = false, tap: SpectrumTap? = null,
+    shortClips: (() -> Boolean)? = null,
+): ExoPlayer {
     // A debug build may take Media3's own speed change instead, to compare (see DebugBench).
     val trial = DebugBench.trialFor(context)
     val renderers = object : DefaultRenderersFactory(context) {
@@ -248,6 +250,18 @@ internal fun processingPlayer(context: Context, vararg processors: AudioProcesso
             // seconds at normal speed). Made shorter, a 4x preview still ran dry: a change of the
             // sound effects is heard that much later instead.
             .setEnableAudioOutputPlaybackParameters(trial != SoundTrial.SONIC)
+            .apply {
+                if (shortClips != null) setAudioTrackBufferSizeProvider { minimum, encoding, mode, frameSize, rate, bitrate, speed ->
+                    // The default hardware-speed buffer can be longer than the first item's PCM.
+                    // AudioTrack then never reaches its start threshold, holding Media3 at zero.
+                    // Keep the default sizing on normal footage, and the device-provided floor
+                    // for short clips (never ask AudioTrack for less than it can safely accept).
+                    if (shortClips() && mode == DefaultAudioSink.OUTPUT_MODE_PCM) minimum
+                    else DefaultAudioSink.AudioTrackBufferSizeProvider.DEFAULT.getBufferSizeInBytes(
+                        minimum, encoding, mode, frameSize, rate, bitrate, speed,
+                    )
+                }
+            }
             .setAudioProcessors(arrayOf(*processors))
             .build())
 

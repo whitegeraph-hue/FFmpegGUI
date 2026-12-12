@@ -182,9 +182,23 @@ class ExportSmokeTest {
                                 if (states.lastOrNull() != stamp) states += stamp
                             }
                         })
+                        val audioUnderruns = mutableListOf<Int>()
+                        var unexplainedJumps = 0
+                        player.addListener(object : androidx.media3.common.Player.Listener {
+                            override fun onPositionDiscontinuity(oldPosition: androidx.media3.common.Player.PositionInfo,
+                                newPosition: androidx.media3.common.Player.PositionInfo, reason: Int) {
+                                if (reason != androidx.media3.common.Player.DISCONTINUITY_REASON_SEEK &&
+                                    reason != androidx.media3.common.Player.DISCONTINUITY_REASON_AUTO_TRANSITION &&
+                                    reason != androidx.media3.common.Player.DISCONTINUITY_REASON_REMOVE) unexplainedJumps++
+                            }
+                        })
                         var decodeOffsetUs = 0L
                         var decodeOffsetFrames = 0
                         preview.videoPlayer.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                            override fun onAudioUnderrun(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                                bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
+                                audioUnderruns += elapsedSinceLastFeedMs.toInt()
+                            }
                             override fun onVideoDecoderInitialized(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                                 decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
                                 decoderInitMs.add(initializationDurationMs)
@@ -265,7 +279,12 @@ class ExportSmokeTest {
                                         val dropped = (counters?.droppedBufferCount ?: 0) - droppedBaseline
                                         val offsetUs = counters?.totalVideoFrameProcessingOffsetUs ?: decodeOffsetUs
                                         val offsetFrames = counters?.videoFrameProcessingOffsetCount ?: decodeOffsetFrames
-                                        android.util.Log.i("CI-A11Y", "PREVIEW clips=$count prewarm=$prewarm inplace=$splitInPlace fps=25 prepareMs=${if (started == 0L) -1L else started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$scheduled rendered=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()} decoderInitMs=$decoderInitMs offsetUs=$offsetUs offsetFrames=$offsetFrames seeks=$seeks rateChanges=$rateChanges states=$states error=$error")
+                                        android.util.Log.i("CI-A11Y", "PREVIEW clips=$count prewarm=$prewarm inplace=$splitInPlace fps=25 prepareMs=${if (started == 0L) -1L else started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$scheduled rendered=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()} decoderInitMs=$decoderInitMs offsetUs=$offsetUs offsetFrames=$offsetFrames seeks=$seeks rateChanges=$rateChanges underruns=${audioUnderruns.size} underrunGapMs=$audioUnderruns unexplainedJumps=$unexplainedJumps states=$states error=$error")
+                                        if (!splitInPlace && count in 3..4) {
+                                            check(error == null && scheduled > 50 && snapshot.outputMs >= 3500 && unexplainedJumps == 0) {
+                                                "short audio-backed preview failed: frames=$scheduled position=${snapshot.outputMs} jumps=$unexplainedJumps error=$error"
+                                            }
+                                        }
                                         finish()
                                     } else main.postDelayed(this, 16L)
                                 } catch (e: Throwable) {

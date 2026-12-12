@@ -64,7 +64,15 @@ class EditorOpenScreenshotTest {
             com.cuscus.ffmpeggui.projects.ProjectJson.write(project)))
         try {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {
-                assertTrue("four-clip project not on home screen", Ui.waitFor(name, 30_000))
+                var found = Ui.waitFor(name, 8_000)
+                repeat(5) {
+                    if (!found) {
+                        Ui.swipeRow("360 1250", "360 390")
+                        found = Ui.waitFor(name, 2_000)
+                    }
+                }
+                if (!found) { Ui.dump(); ShellShot.take("preview-real-editor-home-missing") }
+                assertTrue("four-clip project not on home screen", found)
                 assertTrue("could not open four-clip project", Ui.tap(name))
                 assertTrue("four clips did not reach the editor", Ui.waitFor("Clip 1 of 4", 40_000))
                 assertTrue("could not press Play", Ui.tap("Play"))
