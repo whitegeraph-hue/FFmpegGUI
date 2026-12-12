@@ -80,6 +80,20 @@ data class Watermark(
     /** What inside the box is taken away: all of it, or just the letters found in it. */
     val mask: WatermarkMask = WatermarkMask.AUTO,
 ) {
+    /** The only methods that can take the letters and nothing else. */
+    val canTakeLetters: Boolean
+        get() = method == WatermarkMethod.AI_STILL ||
+            method == WatermarkMethod.AI_FAST ||
+            method == WatermarkMethod.AI_BEST
+
+    /**
+     * What the fill may act on. Fill and Blur work on the box and nothing else, so a choice of
+     * letters stored while an AI fill was picked cannot reach them: it reads as the box. The
+     * choice itself is kept, so picking an AI fill again finds it as he left it.
+     */
+    val effectiveMask: WatermarkMask
+        get() = if (canTakeLetters) mask else WatermarkMask.BOX
+
     /**
      * The box kept inside the frame, and never thinner than [MIN_SIDE] of it:
      * what the filter is built from, so that a box dragged over an edge, or a

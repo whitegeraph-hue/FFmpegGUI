@@ -100,14 +100,14 @@ class WatermarkAiFill(
         // the frames themselves before any fill runs. Picking the letters means they are used
         // whatever the read says, and the read's own verdict is said out loud rather than
         // quietly overriding the choice; automatic is the app deciding, and it never guesses.
-        val patch = if (watermark.mask == WatermarkMask.BOX) {
+        val patch = if (watermark.effectiveMask == WatermarkMask.BOX) {
             boxPatch
         } else {
             val length = probe.durationMs(uri).coerceAtLeast(1L)
             val times = (0 until 7).map { i -> length * (i * 2 + 1) / 14 }
             val letters = frameFill.letters(uri, boxPatch.crop, times)
             when {
-                watermark.mask == WatermarkMask.GLYPHS -> {
+                watermark.effectiveMask == WatermarkMask.GLYPHS -> {
                     if (letters == null || letters.mask.none { it }) {
                         onNote("the letters could not be read, so the whole box is filled")
                         boxPatch

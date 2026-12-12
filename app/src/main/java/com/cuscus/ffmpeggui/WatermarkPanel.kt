@@ -191,35 +191,41 @@ internal fun WatermarkPanel(
                 },
                 enabled = enabled,
             )
-            // What inside the box goes. The box is the default because it cannot guess wrong;
-            // the letters keep the background that did not need touching, and are only used
-            // when the fill finds them clearly in the frames, otherwise the box is filled and
-            // the fill says why.
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = stringResource(R.string.watermark_mask_title),
-                style = MaterialTheme.typography.titleSmallEmphasized,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            OptionTileRow(
-                options = listOf(
-                    TileOption(WatermarkMask.AUTO, stringResource(R.string.watermark_mask_auto), Icons.Rounded.AutoFixHigh),
-                    TileOption(WatermarkMask.BOX, stringResource(R.string.watermark_mask_box), Icons.Rounded.CropSquare),
-                    TileOption(WatermarkMask.GLYPHS, stringResource(R.string.watermark_mask_glyphs), Icons.Rounded.TextFields),
-                ),
-                selected = watermark.mask,
-                onSelect = { mask -> onChange(null) { it?.copy(mask = mask) } },
-                enabled = enabled,
-            )
-            PanelHint(
-                stringResource(
-                    when (watermark.mask) {
-                        WatermarkMask.AUTO -> R.string.watermark_mask_note
-                        WatermarkMask.BOX -> R.string.watermark_mask_box_note
-                        WatermarkMask.GLYPHS -> R.string.watermark_mask_glyphs_note
-                    },
-                ),
-            )
+            // What inside the box goes: only the AI fill can take the letters and nothing else,
+            // so with Fill or Blur chosen this is not on screen at all rather than offering a
+            // choice that would do nothing. The box is the default because it cannot guess wrong.
+            AnimatedVisibility(
+                visible = ai,
+                enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.watermark_mask_title),
+                        style = MaterialTheme.typography.titleSmallEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    OptionTileRow(
+                        options = listOf(
+                            TileOption(WatermarkMask.AUTO, stringResource(R.string.watermark_mask_auto), Icons.Rounded.AutoFixHigh),
+                            TileOption(WatermarkMask.BOX, stringResource(R.string.watermark_mask_box), Icons.Rounded.CropSquare),
+                            TileOption(WatermarkMask.GLYPHS, stringResource(R.string.watermark_mask_glyphs), Icons.Rounded.TextFields),
+                        ),
+                        selected = watermark.mask,
+                        onSelect = { mask -> onChange(null) { it?.copy(mask = mask) } },
+                        enabled = enabled,
+                    )
+                    PanelHint(
+                        stringResource(
+                            when (watermark.mask) {
+                                WatermarkMask.AUTO -> R.string.watermark_mask_note
+                                WatermarkMask.BOX -> R.string.watermark_mask_box_note
+                                WatermarkMask.GLYPHS -> R.string.watermark_mask_glyphs_note
+                            },
+                        ),
+                    )
+                }
+            }
             AnimatedVisibility(
                 visible = ai,
                 enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
