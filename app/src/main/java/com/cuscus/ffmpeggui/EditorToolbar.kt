@@ -451,6 +451,11 @@ fun ToolPanel(
     title: String,
     /** The scope at a glance, or null for a tool that says it in its own words. */
     scope: String? = null,
+    /**
+     * The scope as a picker, in the chip's own place beside the title: the same control shows
+     * where the tool applies and sets it. When it is given, [scope] is not drawn.
+     */
+    scopePicker: (@Composable () -> Unit)? = null,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
@@ -502,7 +507,10 @@ fun ToolPanel(
                 )
                 // A tool that says where it applies in its own card needs no chip here:
                 // two statements of the same fact would drift apart.
-                if (scope != null) {
+                if (scopePicker != null) {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Box(modifier = Modifier.weight(1f, fill = false)) { scopePicker() }
+                } else if (scope != null) {
                     Spacer(modifier = Modifier.width(10.dp))
                     Box(
                         modifier = Modifier

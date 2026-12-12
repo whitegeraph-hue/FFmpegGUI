@@ -123,13 +123,6 @@ internal fun WatermarkPanel(
     watermark: Watermark?,
     onChange: WatermarkChange,
     enabled: Boolean,
-    /** Every clip, as its id and the words he reads for it ("Clip 3"). */
-    clips: List<Pair<String, String>>,
-    /** The clip it is on now, or null for the whole video. */
-    scopeClipId: String?,
-    /** The chosen clip in words he would use ("0:03 to 0:11"), or null when it is the whole video. */
-    clipLabel: String?,
-    onScope: (String?) -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
     val haptic = LocalHapticFeedback.current
@@ -137,33 +130,6 @@ internal fun WatermarkPanel(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
     ) {
-        // Where it lands: the same two shapes the rest of the editor uses for a
-        // choice, the chosen one morphed and filled, so the scope is seen before
-        // it is read. Shown before a box exists, because where it applies is the
-        // first thing to settle.
-        PanelCard {
-            Text(
-                text = stringResource(R.string.watermark_scope_title),
-                style = MaterialTheme.typography.titleSmallEmphasized,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            // The same chip row the other tools use to name a clip: "Whole video" first, then
-            // one chip per clip, scrolling when there are more than fit.
-            ScopeChipRow(
-                clips = clips,
-                selected = scopeClipId,
-                enabled = enabled,
-                onSelect = onScope,
-            )
-            PanelHint(
-                when {
-                    scopeClipId != null && clipLabel != null ->
-                        stringResource(R.string.watermark_scope_clip_note, clipLabel)
-                    scopeClipId != null -> stringResource(R.string.watermark_scope_pick_clip)
-                    else -> stringResource(R.string.watermark_scope_whole_note)
-                },
-            )
-        }
         if (watermark == null) {
             PanelCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {

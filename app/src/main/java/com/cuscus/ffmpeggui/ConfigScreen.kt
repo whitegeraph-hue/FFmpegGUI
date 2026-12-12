@@ -356,7 +356,13 @@ fun ConfigScreen(
     // back: the bar at the top and the row of controls under the video go, and the tools panel
     // drops to its smallest, so the video has the room the box is being placed in. They all
     // come back the moment the finger lifts, and nothing leaves the tool itself.
-    var placingWatermark by remember { mutableStateOf(false) }
+    // Enlarged while a box is being placed or adjusted, and it STAYS enlarged through every
+    // lift and re-grip until he presses the tick and the tool closes. Tied to the finger it
+    // flickered each time he lifted, which is the bug he hit.
+    var watermarkZoomed by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedTool) {
+        if (selectedTool != EditorTool.WATERMARK) watermarkZoomed = false
+    }
     // An audio file: the editor works on the sound alone (no picture, texts or overlays).
     val audioMode = format.isAudioOnly
     // A GIF: pictures only, so no sound tools at all (the preview plays without sound too).
@@ -510,38 +516,17 @@ fun ConfigScreen(
     val scopeClipId = selectedClip?.id
     // Where the dub is made: the clip he selected, or the whole video. The label under the two
     // choices is the clip's place on the finished video, in the words the timeline uses.
-    var dubClipChoice by rememberSaveable { mutableStateOf<String?>(null) }
-    var dubClipTouched by rememberSaveable { mutableStateOf(false) }
-    // It opens on the clip selected on the timeline; once he picks a chip, that is what it is.
-    val dubScopeClipId = if (dubClipTouched) dubClipChoice else scopeClipId
-    val dubChosenIndex = dubScopeClipId?.let { timeline.indexOf(it) }?.takeIf { it >= 0 }
-    val dubClipLabel = dubScopeClipId?.let { id ->
-        val clip = timeline.clips.getOrNull(timeline.indexOf(id))
-        clip?.let {
-            val from = timeline.startOf(timeline.indexOf(id))
-            "${com.cuscus.ffmpeggui.dub.clockText(from)} to ${com.cuscus.ffmpeggui.dub.clockText(from + it.lengthMs)}"
-        }
-    }
-    LaunchedEffect(dubScopeClipId) {
+    // The dub is made for the clip the header's picker names, or the whole video when it names
+    // the whole video: the same selection every other tool follows.
+    LaunchedEffect(scopeClipId) {
         onDubScope(
-            if (dubScopeClipId == null) com.cuscus.ffmpeggui.dub.DubScopeChoice.WHOLE
+            if (scopeClipId == null) com.cuscus.ffmpeggui.dub.DubScopeChoice.WHOLE
             else com.cuscus.ffmpeggui.dub.DubScopeChoice.CLIP,
-            dubChosenIndex,
+            selectedIndex.takeIf { it >= 0 },
         )
     }
     // The magic eraser on a video clip: a still of the clip to paint on, taken at the playhead
     // from the clip's own source, and the choice of where the paint goes.
-    // Which clip the eraser is on: the one selected on the timeline to begin with, and the
-    // whole video when he picks that chip. Null means the whole video.
-    var eraseClipChoice by rememberSaveable(inputUri) { mutableStateOf<String?>(null) }
-    var eraseClipTouched by rememberSaveable(inputUri) { mutableStateOf(false) }
-    // It opens on the clip selected on the timeline; once he picks a chip, that is what it is,
-    // including the whole video.
-    val eraseScopeClipId = if (eraseClipTouched) eraseClipChoice else scopeClipId
-    val eraseClipLabel = selectedClip?.let { clip ->
-        val from = timeline.startOf(selectedIndex)
-        "${com.cuscus.ffmpeggui.dub.clockText(from)} to ${com.cuscus.ffmpeggui.dub.clockText(from + clip.lengthMs)}"
-    }
     val eraseStillContext = LocalContext.current
     val eraseClipFrame by produceState<android.net.Uri?>(initialValue = null, listOf(selectedTool, scopeClipId)) {
         value = null
@@ -1496,7 +1481,8 @@ fun ConfigScreen(
                 watermarkBox = scopeEffects.watermark
                     ?.takeIf { selectedTool == EditorTool.WATERMARK && !previewFullscreen }
                     ?.let { CropRect(left = it.left, top = it.top, width = it.width, height = it.height) },
-                onWatermarkHeld = { held -> placingWatermark = held },
+                // Latched: a finger going down enlarges it, lifting does not shrink it back.
+                onWatermarkHeld = { held -> if (held) watermarkZoomed = true },
                 onWatermarkChange = { box ->
                     onUpdateEffects(scopeClipId) { effects ->
                         effects.copy(
@@ -1739,6 +1725,19 @@ fun ConfigScreen(
             }
         }
     }
+    // The one scope control: "Whole video" and then a chip per clip, in the header where the
+    // scope chip used to sit. Picking a chip selects that clip on the timeline, so every tool
+    // that already follows the selection follows it, and there is never a second idea of what
+    // the tool is about.
+    val scopePicker: @Composable () -> Unit = {
+        com.cuscus.ffmpeggui.ScopeChipRow(
+            clips = timeline.clips.mapIndexed { index, one -> one.id to stringResource(R.string.scope_clip, index + 1) },
+            selected = scopeClipId,
+            enabled = true,
+            onSelect = { picked -> selectClip(picked) },
+        )
+    }
+
     /** The panel of [tool]; [side]: beside the preview (a large screen) rather than under it. */
     val panelArea: @Composable (EditorTool, Boolean) -> Unit = { tool, side ->
         // A panel on its way out reads the current selection, which may already
@@ -1746,14 +1745,17 @@ fun ConfigScreen(
         // cannot edit what it no longer belongs to.
         ToolPanel(
             title = stringResource(tool.labelRes),
-            scope = when (tool) {
-                EditorTool.LAYERS -> layersScope
-                // Its own card says where it applies, in words; a chip here would be
-                // the same fact twice, and the title needs the room.
-                // These three carry the chip row themselves, so a chip beside the title would
-                // be the same fact twice.
-                EditorTool.WATERMARK, EditorTool.OVERLAY_ERASE, EditorTool.AUTO_DUB -> null
-                else -> scopeLabel
+            // A sound, a text or a picture of its own is what the tool is about, and the chip
+            // names it; otherwise the scope is the clips, and the picker says which one.
+            scope = when {
+                tool == EditorTool.LAYERS -> layersScope
+                selectedSound != null || selectedText != null || selectedImage != null -> scopeLabel
+                else -> null
+            },
+            scopePicker = if (tool == EditorTool.LAYERS || selectedSound != null || selectedText != null || selectedImage != null) {
+                null
+            } else {
+                scopePicker
             },
             icon = tool.icon,
             family = tool.family,
@@ -2138,34 +2140,6 @@ fun ConfigScreen(
                             onUpdateEffects(scopeClipId) { it.copy(watermark = change(it.watermark)) }
                         },
                         enabled = !isManualMode,
-                        // The chips name every clip, the way the other tools do; with a clip
-                        // selected on the timeline the row opens on that clip.
-                        clips = timeline.clips.mapIndexed { index, clip ->
-                            clip.id to stringResource(R.string.scope_clip, index + 1)
-                        },
-                        scopeClipId = scopeClipId,
-                        clipLabel = selectedClip?.let { clip ->
-                            val start = timeline.startOf(timeline.indexOf(clip.id)).coerceAtLeast(0L)
-                            val end = start + clip.lengthMs
-                            "%d:%02d to %d:%02d".format(
-                                start / 60_000, start / 1000 % 60, end / 60_000, end / 1000 % 60,
-                            )
-                        },
-                        onScope = { wanted ->
-                            // The box moves to the clip he named, or to the whole video, and the
-                            // other side lets go of it: the same thing the two buttons did.
-                            val box = moving ?: Watermark()
-                            if (wanted != null) {
-                                onUpdateEffects(wanted) { it.copy(watermark = box) }
-                                timeline.clips.filter { it.id != wanted }.forEach { other ->
-                                    onUpdateEffects(other.id) { it.copy(watermark = null) }
-                                }
-                                onUpdateEffects(null) { it.copy(watermark = null) }
-                            } else {
-                                onUpdateEffects(null) { it.copy(watermark = box) }
-                                timeline.clips.forEach { other -> onUpdateEffects(other.id) { it.copy(watermark = null) } }
-                            }
-                        },
                     )
                 }
                 EditorTool.HDR -> HdrVideoPanel(
@@ -2183,26 +2157,10 @@ fun ConfigScreen(
                 // the whole video. A picture selected: the eraser is on the picture, as it was.
                 EditorTool.OVERLAY_ERASE -> selectedClip?.let { clip ->
                     com.cuscus.ffmpeggui.erase.MagicEraseClipPanel(
-                        erase = (timeline.clips.firstOrNull { it.id == eraseScopeClipId } ?: clip).effects.clipErase,
+                        erase = clip.effects.clipErase,
                         frame = eraseClipFrame,
                         enabled = !isManualMode,
-                        clips = timeline.clips.mapIndexed { index, one ->
-                            one.id to stringResource(R.string.scope_clip, index + 1)
-                        },
-                        scopeClipId = eraseScopeClipId,
-                        clipLabel = eraseClipLabel,
-                        onScope = { pick ->
-                            eraseClipChoice = pick
-                            eraseClipTouched = true
-                        },
-                        onChange = { change ->
-                            val target = eraseScopeClipId
-                            if (target != null) {
-                                onUpdateEffects(target) { it.copy(clipErase = change) }
-                            } else {
-                                onUpdateEffects(null) { it.copy(clipErase = change) }
-                            }
-                        },
+                        onChange = { change -> onUpdateEffects(clip.id) { it.copy(clipErase = change) } },
                     )
                 } ?: selectedImage?.let { image ->
                     val uri = image.uri
@@ -2519,19 +2477,7 @@ fun ConfigScreen(
                     onResetManualMode = onResetManualMode,
                 )
                 EditorTool.SUBTITLE -> SubtitleSectionContent(subtitles, onSeekLine = seekToSaid)
-                EditorTool.AUTO_DUB -> com.cuscus.ffmpeggui.dub.AutoDubSectionContent(
-                    autoDub.copy(
-                        clips = timeline.clips.mapIndexed { index, one ->
-                            one.id to stringResource(R.string.scope_clip, index + 1)
-                        },
-                        scopeClipId = dubScopeClipId,
-                        clipLabel = dubClipLabel,
-                        onScope = { pick ->
-                            dubClipChoice = pick
-                            dubClipTouched = true
-                        },
-                    ),
-                )
+                EditorTool.AUTO_DUB -> com.cuscus.ffmpeggui.dub.AutoDubSectionContent(autoDub)
                 EditorTool.REMUX -> RemuxSectionContent(
                     useStreamCopy = useStreamCopy,
                     onUseStreamCopy = onUseStreamCopy,
@@ -2646,11 +2592,11 @@ fun ConfigScreen(
                 val motion = MaterialTheme.motionScheme
                 val panelWidth = (maxWidth * SIDE_PANEL_SHARE).coerceIn(SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_MAX_WIDTH)
                 Column(modifier = Modifier.fillMaxSize().imePadding()) {
-                    if (!full && !placingWatermark) topBar(playerSide, usualLayout)
+                    if (!full && !watermarkZoomed) topBar(playerSide, usualLayout)
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             movablePreview(Modifier.weight(1f).fillMaxWidth())
-                            if (!full && !placingWatermark) controls()
+                            if (!full && !watermarkZoomed) controls()
                         }
                         if (!full) AnimatedContent(
                             targetState = selectedTool,
@@ -2680,14 +2626,14 @@ fun ConfigScreen(
                     modifier = Modifier.fillMaxSize().imePadding(),
                     player = {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            if (!full && !placingWatermark) topBar(playerSide, usualLayout)
+                            if (!full && !watermarkZoomed) topBar(playerSide, usualLayout)
                             movablePreview(Modifier.weight(1f).fillMaxWidth())
                         }
                     },
                     tools = {
                         if (!full) {
                             Column(modifier = Modifier.fillMaxSize()) {
-                                if (!placingWatermark) controls()
+                                if (!watermarkZoomed) controls()
                                 toolsPane(Modifier.fillMaxWidth().weight(1f))
                             }
                         }
@@ -2698,7 +2644,7 @@ fun ConfigScreen(
                 // preview a usable size; the timeline and tool row keep their height.
                 val density = LocalDensity.current
                 val tallestTools = (maxHeight - EDITOR_CHROME_HEIGHT - MIN_PREVIEW_HEIGHT).coerceAtLeast(EDITOR_TOOLS_HEIGHT)
-                val wantedTools = if (selectedTool == null || placingWatermark) {
+                val wantedTools = if (selectedTool == null || watermarkZoomed) {
                     // Placing the box, the panel drops to its smallest: the video takes the rest.
                     EDITOR_TOOLS_HEIGHT
                 } else {
@@ -2710,9 +2656,9 @@ fun ConfigScreen(
                     label = "toolsHeight",
                 )
                 Column(modifier = Modifier.fillMaxSize().imePadding()) {
-                    if (!full && !placingWatermark) topBar(playerSide, usualLayout)
+                    if (!full && !watermarkZoomed) topBar(playerSide, usualLayout)
                     movablePreview(Modifier.weight(1f).fillMaxWidth())
-                    if (!full && !placingWatermark) controls()
+                    if (!full && !watermarkZoomed) controls()
                     if (!full) toolsPane(Modifier.fillMaxWidth().height(toolsHeight))
                 }
             }

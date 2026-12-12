@@ -90,14 +90,7 @@ data class AutoDubUi(
     /** Every voice to dub with (see DubSpeaker.all). */
     val speakers: List<DubSpeaker> = emptyList(),
     val status: AutoDubStatus = AutoDubStatus.Idle,
-    /** Every clip, as its id and the words he reads for it ("Clip 3"). */
-    val clips: List<Pair<String, String>> = emptyList(),
-    /** The clip it is made for now, or null for the whole video. */
-    val scopeClipId: String? = null,
-    /** The chosen clip in words he would use ("0:03 to 0:11"), or null when it is the whole video. */
-    val clipLabel: String? = null,
-    /** A change of where it applies, from the chips in the panel. */
-    val onScope: (String?) -> Unit = {},
+
     /** The video already has subtitles (a file, or every file listened to). */
     val hasSubtitles: Boolean = false,
     /** The language of those subtitles (two letters), worked out away from the main thread. */
@@ -261,35 +254,9 @@ fun AutoDubSectionContent(ui: AutoDubUi) {
             exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
         ) {
             DubGroup {
-                // Where it applies comes first, before the language: a dub for one clip is
-                // a different job from a dub for the whole video, and he should see which
-                // one he is about to start.
                 DubBlock(
                     index = 0,
-                    count = 5,
-                    title = stringResource(R.string.watermark_scope_title),
-                    icon = Icons.Rounded.Movie,
-                    color = scheme.surfaceContainerHigh,
-                ) {
-                    // The same chip row the other tools use to name a clip.
-                    com.cuscus.ffmpeggui.ScopeChipRow(
-                        clips = ui.clips,
-                        selected = ui.scopeClipId,
-                        enabled = true,
-                        onSelect = ui.onScope,
-                    )
-                    // The clip it is on, in the words he reads on the timeline.
-                    if (ui.scopeClipId != null && ui.clipLabel != null) {
-                        PanelHint(stringResource(R.string.dub_scope_clip, ui.clipLabel))
-                    } else if (ui.scopeClipId != null) {
-                        PanelHint(stringResource(R.string.dub_scope_pick_clip))
-                    } else {
-                        PanelHint(stringResource(R.string.watermark_scope_whole_note))
-                    }
-                }
-                DubBlock(
-                    index = 1,
-                    count = 5,
+                    count = 4,
                     title = stringResource(R.string.autodub_into),
                     icon = Icons.Rounded.Translate,
                     color = scheme.surfaceContainerHigh,
@@ -310,7 +277,7 @@ fun AutoDubSectionContent(ui: AutoDubUi) {
                 }
                 DubBlock(
                     index = 2,
-                    count = 5,
+                    count = 4,
                     title = stringResource(R.string.dub_voice),
                     icon = Icons.Rounded.RecordVoiceOver,
                     color = scheme.surfaceContainerHigh,
@@ -320,7 +287,7 @@ fun AutoDubSectionContent(ui: AutoDubUi) {
                 }
                 DubBlock(
                     index = 3,
-                    count = 5,
+                    count = 4,
                     title = stringResource(R.string.dub_original),
                     icon = Icons.AutoMirrored.Rounded.VolumeDown,
                     color = scheme.surfaceContainerHigh,
@@ -334,7 +301,7 @@ fun AutoDubSectionContent(ui: AutoDubUi) {
                 }
                 DubBlock(
                     index = 4,
-                    count = 5,
+                    count = 4,
                     title = stringResource(R.string.autodub_plan),
                     icon = Icons.Rounded.Checklist,
                     color = scheme.surfaceContainerHigh,
@@ -393,8 +360,7 @@ fun AutoDubSectionContent(ui: AutoDubUi) {
                 },
                 // A dub for one clip with no clip selected would dub the whole video and call
                 // itself a clip's: it does not start until there is a clip to make it for.
-                enabled = voice != null && target != null && !missing &&
-                    (ui.scopeClipId == null || ui.clipLabel != null),
+                enabled = voice != null && target != null && !missing,
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.fillMaxWidth().height(64.dp),
             ) {
