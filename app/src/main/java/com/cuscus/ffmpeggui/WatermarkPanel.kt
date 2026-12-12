@@ -208,6 +208,7 @@ internal fun WatermarkPanel(
             )
             OptionTileRow(
                 options = listOf(
+                    TileOption(WatermarkMask.AUTO, stringResource(R.string.watermark_mask_auto), Icons.Rounded.AutoFixHigh),
                     TileOption(WatermarkMask.BOX, stringResource(R.string.watermark_mask_box), Icons.Rounded.CropSquare),
                     TileOption(WatermarkMask.GLYPHS, stringResource(R.string.watermark_mask_glyphs), Icons.Rounded.TextFields),
                 ),
@@ -215,7 +216,15 @@ internal fun WatermarkPanel(
                 onSelect = { mask -> onChange(null) { it?.copy(mask = mask) } },
                 enabled = enabled,
             )
-            PanelHint(stringResource(R.string.watermark_mask_note))
+            PanelHint(
+                stringResource(
+                    when (watermark.mask) {
+                        WatermarkMask.AUTO -> R.string.watermark_mask_note
+                        WatermarkMask.BOX -> R.string.watermark_mask_box_note
+                        WatermarkMask.GLYPHS -> R.string.watermark_mask_glyphs_note
+                    },
+                ),
+            )
             AnimatedVisibility(
                 visible = ai,
                 enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),

@@ -96,19 +96,41 @@ class WatermarkAiFill(
         // Asked for the letters: they are read from the frames themselves, before any of the
         // fill runs, and used only when the read was clear. When it is not, the box is filled
         // and the reason is said out loud, rather than a guess being laid over clean picture.
-        val patch = if (watermark.mask == WatermarkMask.GLYPHS) {
+        // What goes: the whole box, the letters, or the app deciding. The letters are read from
+        // the frames themselves before any fill runs. Picking the letters means they are used
+        // whatever the read says, and the read's own verdict is said out loud rather than
+        // quietly overriding the choice; automatic is the app deciding, and it never guesses.
+        val patch = if (watermark.mask == WatermarkMask.BOX) {
+            boxPatch
+        } else {
             val length = probe.durationMs(uri).coerceAtLeast(1L)
             val times = (0 until 7).map { i -> length * (i * 2 + 1) / 14 }
             val letters = frameFill.letters(uri, boxPatch.crop, times)
-            if (letters != null && letters.confident) {
-                onNote(letters.note)
-                eraser.patchFor(box, info.width, info.height, letters.mask)
-            } else {
-                onNote(letters?.note ?: "the letters could not be read, so the whole box is filled")
-                boxPatch
+            when {
+                watermark.mask == WatermarkMask.GLYPHS -> {
+                    if (letters == null || letters.mask.none { it }) {
+                        onNote("the letters could not be read, so the whole box is filled")
+                        boxPatch
+                    } else {
+                        onNote(
+                            if (letters.confident) {
+                                letters.note
+                            } else {
+                                "the mark is faint here, so the letters may not come out cleanly"
+                            },
+                        )
+                        eraser.patchFor(box, info.width, info.height, letters.mask)
+                    }
+                }
+                letters != null && letters.confident -> {
+                    onNote(letters.note)
+                    eraser.patchFor(box, info.width, info.height, letters.mask)
+                }
+                else -> {
+                    onNote(letters?.note ?: "the letters could not be read, so the whole box is filled")
+                    boxPatch
+                }
             }
-        } else {
-            boxPatch
         }
         val result = frameFill.fill(
             sourceUri = uri,
