@@ -53,6 +53,13 @@ object Ui {
     private fun label(n: android.view.accessibility.AccessibilityNodeInfo): String =
         listOfNotNull(n.text?.toString(), n.contentDescription?.toString()).joinToString(" | ")
 
+    /**
+     * Every label on screen right now. For the report a test leaves behind, never for a
+     * number: the two tests that ask for it read what the picture is carrying, once the
+     * clock has stopped.
+     */
+    fun texts(): List<String> = all().map { label(it) }.filter { it.isNotBlank() }.distinct()
+
     /** What the accessibility tree holds, for the CI log when a lookup fails. */
     fun dump() {
         val nodes = all()
