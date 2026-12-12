@@ -69,6 +69,10 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
         output.delete()
         val stills = plan.slots.filter { it.fill.path == FillPath.STILL }
         val moving = plan.slots.filter { it.fill.path == FillPath.EVERY_FRAME }
+        // The work is the frames the plan fills, not every frame of the file: a box on one clip
+        // of a long video would otherwise walk the whole file before the bar moved at all.
+        val work = plan.slots.sumOf { it.fill.frames }.coerceAtLeast(1)
+        var filledFrames = 0
         try {
             // Nothing but locked-off shots: the frames are never taken out. One
             // picture is filled for each clip and laid over its own stretch, which
@@ -96,7 +100,8 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
                     if (filled !== source) filled.recycle()
                     source.recycle()
                     pictures += WatermarkFill.StillPatch(kept.absolutePath, slot.startMs, slot.endMs)
-                    onProgress(framesOf(slot.endMs).coerceAtMost(totalFrames), totalFrames, slot)
+                    filledFrames++
+                    onProgress(filledFrames, work, slot)
                 }
                 return executor.execute(
                     WatermarkFill.encodeStills(input, crop, pictures, output.absolutePath, tags),
@@ -119,7 +124,7 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
                 val slot = WatermarkFill.slotAt(index, fps, plan.slots)
                 val source = decode(picture.absolutePath)
                 if (source == null) {
-                    onProgress(index + 1, pictures.size, slot)
+                    onProgress(filledFrames, work, slot)
                     return@forEachIndexed
                 }
                 try {
@@ -127,6 +132,7 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
                         slot == null -> Unit
                         slot.fill.path == FillPath.STILL -> if (filledOnce.add(slot.clipId)) {
                             val filled = fill(source)
+                            filledFrames++
                             val kept = File(work, "still-${slot.clipId}.png")
                             write(filled, kept)
                             if (filled !== source) filled.recycle()
@@ -134,6 +140,7 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
                         }
                         else -> {
                             val filled = fill(source)
+                            filledFrames++
                             write(filled, picture)
                             if (filled !== source) filled.recycle()
                         }
@@ -141,7 +148,7 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
                 } finally {
                     source.recycle()
                 }
-                onProgress(index + 1, pictures.size, slot)
+                onProgress(filledFrames, work, slot)
             }
             return executor.execute(
                 WatermarkFill.encodePatches(

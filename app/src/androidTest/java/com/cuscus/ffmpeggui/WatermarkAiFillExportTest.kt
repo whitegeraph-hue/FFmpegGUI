@@ -178,10 +178,9 @@ class WatermarkAiFillExportTest {
         // exactly those: the second clip's, and no other clip's.
         val clipFrames = plan.slots.single().fill.frames
         assertEquals("the run filled exactly the frames the plan said", clipFrames, framesFilled)
-        assertTrue(
-            "the whole file was filled, not one clip ($framesFilled of $framesSaid frames)",
-            framesFilled < framesSaid,
-        )
+        // The bar counts the clip's own frames, not the whole file: 24 for a two second clip
+        // at 12 fps, so it starts moving with the first frame filled and ends at the last.
+        assertEquals("the bar counts the clip's own frames", clipFrames, framesSaid)
 
         assertTrue("the first clip's mark was not there to begin with ($beforeMarkOne)", beforeMarkOne > 0.9f)
         assertTrue("the second clip's mark was not there to begin with ($beforeMarkTwo)", beforeMarkTwo > 0.9f)
