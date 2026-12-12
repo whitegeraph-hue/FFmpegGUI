@@ -1240,6 +1240,10 @@ fun ConfigScreen(
             // reached from the row that shows when nothing is selected, and then there is no
             // clip to scope it to, so "This clip" could never be picked.
             item(EditorTool.WATERMARK, clip.id),
+            // The magic eraser paints on the clip he has selected, and the paint goes on that clip
+            // alone. Without this entry it could only be reached with nothing selected, where there
+            // is no clip to scope it to, so the per-clip eraser was unreachable from the toolbar.
+            if (gifMode) null else item(EditorTool.OVERLAY_ERASE, clip.id),
             item(EditorTool.FADE, clip.id),
             item(EditorTool.TRANSITION, clip.id),
         )

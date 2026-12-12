@@ -3418,51 +3418,66 @@ class ConversionViewModel(
                 outcome
             }
         }
-        // The painted mask is filled the same way: the region he painted on a frame of the clip,
-        // across that clip only, or across the whole video when that is the choice.
-        val paintedClip = settings.timeline.clips.firstOrNull { it.effects.clipErase != null }
-        val painted = paintedClip?.effects?.clipErase ?: settings.wholeEffects.clipErase
+        // Every clip's own paint goes on that clip alone, and the whole-video paint goes across all
+        // of it afterwards: each mask where it was painted, in timeline order. Before this, the
+        // first painted clip's mask was taken for the whole video.
+        val paintedClips = settings.timeline.clips.mapNotNull { clip ->
+            clip.effects.clipErase?.let { erase -> clip.id to erase }
+        }
+        val wholePainted = settings.wholeEffects.clipErase
+        val paintedPasses: List<Pair<String?, com.cuscus.ffmpeggui.core.model.ClipErase>> =
+            paintedClips + listOfNotNull(wholePainted?.let { null to it })
         val renderedForPaint = outcome as? ConversionOutcome.Success
-        if (painted != null && fill != null && renderedForPaint != null && !format.isImage && !format.isTranscript) {
-            publishLog(logs, messages.watermarkFilling(), progress = FILL_BAR_FROM)
-            outcome = try {
-                val done = fill.fillMask(
-                    path = renderedForPaint.outputPath,
-                    erase = painted,
-                    timeline = settings.timeline,
-                    whole = settings.wholeEffects,
-                    trimStartMs = settings.trimStartMs,
-                    onlyClip = paintedClip?.id,
-                    onProgress = { d, t, _ ->
-                        val fraction = FILL_BAR_FROM + (d.toFloat() / t.coerceAtLeast(1)) * (1f - FILL_BAR_FROM)
-                        publishLog(logs, line = null, progress = fraction)
-                        exportNotifier.progress(fraction)
-                    },
-                )
-                if (done == null) {
+        if (paintedPasses.isNotEmpty() && fill != null && renderedForPaint != null && !format.isImage && !format.isTranscript) {
+            val paintedFill = fill
+            var paintedFailure: ConversionOutcome? = null
+            for ((index, pass) in paintedPasses.withIndex()) {
+                val (clipId, erase) = pass
+                publishLog(logs, messages.watermarkFilling(), progress = FILL_BAR_FROM)
+                try {
+                    val done = paintedFill.fillMask(
+                        path = renderedForPaint.outputPath,
+                        erase = erase,
+                        timeline = settings.timeline,
+                        whole = settings.wholeEffects,
+                        trimStartMs = settings.trimStartMs,
+                        // The clip this paint belongs to: only its frames are filled.
+                        onlyClip = clipId,
+                        onProgress = { d, t, _ ->
+                            val within = (d.toFloat() / t.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            val fraction = (index + within) / paintedPasses.size
+                            publishLog(logs, line = null, progress = fraction)
+                            exportNotifier.progress(fraction)
+                        },
+                    )
+                    if (done == null) {
+                        publishLog(logs, messages.watermarkFillFailed(), progress = null)
+                        paintedFailure = ConversionOutcome.Failure(
+                            com.cuscus.ffmpeggui.core.engine.FailureReason.AI_FILL_FAILED,
+                            renderedForPaint.outputPath.substringAfterLast('/'),
+                        )
+                    } else {
+                        publishLog(
+                            logs,
+                            messages.watermarkFilled(done.plan.words, done.plan.stillCount, done.plan.frameByFrameCount),
+                            progress = null,
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("ConversionViewModel", "A painted mask could not be filled", e)
                     publishLog(logs, messages.watermarkFillFailed(), progress = null)
-                    ConversionOutcome.Failure(
+                    paintedFailure = ConversionOutcome.Failure(
                         com.cuscus.ffmpeggui.core.engine.FailureReason.AI_FILL_FAILED,
                         renderedForPaint.outputPath.substringAfterLast('/'),
                     )
-                } else {
-                    publishLog(
-                        logs,
-                        messages.watermarkFilled(done.plan.words, done.plan.stillCount, done.plan.frameByFrameCount),
-                        progress = null,
-                    )
-                    outcome
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                android.util.Log.w("ConversionViewModel", "The painted mask could not be filled", e)
-                publishLog(logs, messages.watermarkFillFailed(), progress = null)
-                ConversionOutcome.Failure(
-                    com.cuscus.ffmpeggui.core.engine.FailureReason.AI_FILL_FAILED,
-                    renderedForPaint.outputPath.substringAfterLast('/'),
-                )
+                // One mask that could not be filled stops the rest: the export fails rather than
+                // keeping some paint and dropping the rest without saying so.
+                if (paintedFailure != null) break
             }
+            outcome = paintedFailure ?: renderedForPaint
         }
         _conversionState.value = when (outcome) {
             is ConversionOutcome.Success -> ConversionState.Success(
