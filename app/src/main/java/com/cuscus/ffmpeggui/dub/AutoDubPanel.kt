@@ -90,12 +90,14 @@ data class AutoDubUi(
     /** Every voice to dub with (see DubSpeaker.all). */
     val speakers: List<DubSpeaker> = emptyList(),
     val status: AutoDubStatus = AutoDubStatus.Idle,
-    /** Which part of the video it is made for: the clip he selected, or the whole video. */
-    val scope: DubScopeChoice = DubScopeChoice.WHOLE,
-    /** The selected clip in words he would use ("0:03 to 0:11"), or null when none is selected. */
+    /** Every clip, as its id and the words he reads for it ("Clip 3"). */
+    val clips: List<Pair<String, String>> = emptyList(),
+    /** The clip it is made for now, or null for the whole video. */
+    val scopeClipId: String? = null,
+    /** The chosen clip in words he would use ("0:03 to 0:11"), or null when it is the whole video. */
     val clipLabel: String? = null,
-    /** A change of where it applies, from the two choices in the panel. */
-    val onScope: (DubScopeChoice) -> Unit = {},
+    /** A change of where it applies, from the chips in the panel. */
+    val onScope: (String?) -> Unit = {},
     /** The video already has subtitles (a file, or every file listened to). */
     val hasSubtitles: Boolean = false,
     /** The language of those subtitles (two letters), worked out away from the main thread. */
@@ -269,20 +271,17 @@ fun AutoDubSectionContent(ui: AutoDubUi) {
                     icon = Icons.Rounded.Movie,
                     color = scheme.surfaceContainerHigh,
                 ) {
-                    ConnectedChoiceGroup(
-                        options = listOf(DubScopeChoice.CLIP, DubScopeChoice.WHOLE),
-                        selected = ui.scope,
-                        label = {
-                            stringResource(
-                                if (it == DubScopeChoice.CLIP) R.string.watermark_scope_clip else R.string.watermark_scope_whole,
-                            )
-                        },
+                    // The same chip row the other tools use to name a clip.
+                    com.cuscus.ffmpeggui.ScopeChipRow(
+                        clips = ui.clips,
+                        selected = ui.scopeClipId,
+                        enabled = true,
                         onSelect = ui.onScope,
                     )
                     // The clip it is on, in the words he reads on the timeline.
-                    if (ui.scope == DubScopeChoice.CLIP && ui.clipLabel != null) {
+                    if (ui.scopeClipId != null && ui.clipLabel != null) {
                         PanelHint(stringResource(R.string.dub_scope_clip, ui.clipLabel))
-                    } else if (ui.scope == DubScopeChoice.CLIP) {
+                    } else if (ui.scopeClipId != null) {
                         PanelHint(stringResource(R.string.dub_scope_pick_clip))
                     } else {
                         PanelHint(stringResource(R.string.watermark_scope_whole_note))
@@ -395,7 +394,7 @@ fun AutoDubSectionContent(ui: AutoDubUi) {
                 // A dub for one clip with no clip selected would dub the whole video and call
                 // itself a clip's: it does not start until there is a clip to make it for.
                 enabled = voice != null && target != null && !missing &&
-                    (ui.scope == DubScopeChoice.WHOLE || ui.clipLabel != null),
+                    (ui.scopeClipId == null || ui.clipLabel != null),
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.fillMaxWidth().height(64.dp),
             ) {

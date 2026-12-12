@@ -510,17 +510,34 @@ fun ConfigScreen(
     val scopeClipId = selectedClip?.id
     // Where the dub is made: the clip he selected, or the whole video. The label under the two
     // choices is the clip's place on the finished video, in the words the timeline uses.
-    var dubScopeChoice by rememberSaveable { mutableStateOf(com.cuscus.ffmpeggui.dub.DubScopeChoice.WHOLE) }
-    val dubClipLabel = selectedClip?.let { clip ->
-        val from = timeline.startOf(selectedIndex)
-        "This clip: ${com.cuscus.ffmpeggui.dub.clockText(from)} to ${com.cuscus.ffmpeggui.dub.clockText(from + clip.lengthMs)}"
+    var dubClipChoice by rememberSaveable { mutableStateOf<String?>(null) }
+    var dubClipTouched by rememberSaveable { mutableStateOf(false) }
+    // It opens on the clip selected on the timeline; once he picks a chip, that is what it is.
+    val dubScopeClipId = if (dubClipTouched) dubClipChoice else scopeClipId
+    val dubChosenIndex = dubScopeClipId?.let { timeline.indexOf(it) }?.takeIf { it >= 0 }
+    val dubClipLabel = dubScopeClipId?.let { id ->
+        val clip = timeline.clips.getOrNull(timeline.indexOf(id))
+        clip?.let {
+            val from = timeline.startOf(timeline.indexOf(id))
+            "${com.cuscus.ffmpeggui.dub.clockText(from)} to ${com.cuscus.ffmpeggui.dub.clockText(from + it.lengthMs)}"
+        }
     }
-    LaunchedEffect(dubScopeChoice, selectedIndex) {
-        onDubScope(dubScopeChoice, selectedIndex.takeIf { it >= 0 })
+    LaunchedEffect(dubScopeClipId) {
+        onDubScope(
+            if (dubScopeClipId == null) com.cuscus.ffmpeggui.dub.DubScopeChoice.WHOLE
+            else com.cuscus.ffmpeggui.dub.DubScopeChoice.CLIP,
+            dubChosenIndex,
+        )
     }
     // The magic eraser on a video clip: a still of the clip to paint on, taken at the playhead
     // from the clip's own source, and the choice of where the paint goes.
-    var eraseScope by rememberSaveable { mutableStateOf(WatermarkScope.CLIP) }
+    // Which clip the eraser is on: the one selected on the timeline to begin with, and the
+    // whole video when he picks that chip. Null means the whole video.
+    var eraseClipChoice by rememberSaveable(inputUri) { mutableStateOf<String?>(null) }
+    var eraseClipTouched by rememberSaveable(inputUri) { mutableStateOf(false) }
+    // It opens on the clip selected on the timeline; once he picks a chip, that is what it is,
+    // including the whole video.
+    val eraseScopeClipId = if (eraseClipTouched) eraseClipChoice else scopeClipId
     val eraseClipLabel = selectedClip?.let { clip ->
         val from = timeline.startOf(selectedIndex)
         "${com.cuscus.ffmpeggui.dub.clockText(from)} to ${com.cuscus.ffmpeggui.dub.clockText(from + clip.lengthMs)}"
@@ -1733,7 +1750,9 @@ fun ConfigScreen(
                 EditorTool.LAYERS -> layersScope
                 // Its own card says where it applies, in words; a chip here would be
                 // the same fact twice, and the title needs the room.
-                EditorTool.WATERMARK -> null
+                // These three carry the chip row themselves, so a chip beside the title would
+                // be the same fact twice.
+                EditorTool.WATERMARK, EditorTool.OVERLAY_ERASE, EditorTool.AUTO_DUB -> null
                 else -> scopeLabel
             },
             icon = tool.icon,
@@ -2120,7 +2139,12 @@ fun ConfigScreen(
                             onUpdateEffects(scopeClipId) { it.copy(watermark = change(it.watermark)) }
                         },
                         enabled = !isManualMode,
-                        scope = if (onClip) WatermarkScope.CLIP else WatermarkScope.WHOLE,
+                        // The chips name every clip, the way the other tools do; with a clip
+                        // selected on the timeline the row opens on that clip.
+                        clips = timeline.clips.mapIndexed { index, clip ->
+                            clip.id to stringResource(R.string.scope_clip, index + 1)
+                        },
+                        scopeClipId = scopeClipId,
                         clipLabel = selectedClip?.let { clip ->
                             val start = timeline.startOf(timeline.indexOf(clip.id)).coerceAtLeast(0L)
                             val end = start + clip.lengthMs
@@ -2129,16 +2153,18 @@ fun ConfigScreen(
                             )
                         },
                         onScope = { wanted ->
+                            // The box moves to the clip he named, or to the whole video, and the
+                            // other side lets go of it: the same thing the two buttons did.
                             val box = moving ?: Watermark()
-                            when (wanted) {
-                                WatermarkScope.CLIP -> selectedClip?.let { clip ->
-                                    onUpdateEffects(clip.id) { it.copy(watermark = box) }
-                                    onUpdateEffects(null) { it.copy(watermark = null) }
+                            if (wanted != null) {
+                                onUpdateEffects(wanted) { it.copy(watermark = box) }
+                                timeline.clips.filter { it.id != wanted }.forEach { other ->
+                                    onUpdateEffects(other.id) { it.copy(watermark = null) }
                                 }
-                                WatermarkScope.WHOLE -> {
-                                    onUpdateEffects(null) { it.copy(watermark = box) }
-                                    selectedClip?.let { clip -> onUpdateEffects(clip.id) { it.copy(watermark = null) } }
-                                }
+                                onUpdateEffects(null) { it.copy(watermark = null) }
+                            } else {
+                                onUpdateEffects(null) { it.copy(watermark = box) }
+                                timeline.clips.forEach { other -> onUpdateEffects(other.id) { it.copy(watermark = null) } }
                             }
                         },
                     )
@@ -2158,15 +2184,22 @@ fun ConfigScreen(
                 // the whole video. A picture selected: the eraser is on the picture, as it was.
                 EditorTool.OVERLAY_ERASE -> selectedClip?.let { clip ->
                     com.cuscus.ffmpeggui.erase.MagicEraseClipPanel(
-                        erase = clip.effects.clipErase,
+                        erase = (timeline.clips.firstOrNull { it.id == eraseScopeClipId } ?: clip).effects.clipErase,
                         frame = eraseClipFrame,
                         enabled = !isManualMode,
-                        scope = eraseScope,
+                        clips = timeline.clips.mapIndexed { index, one ->
+                            one.id to stringResource(R.string.scope_clip, index + 1)
+                        },
+                        scopeClipId = eraseScopeClipId,
                         clipLabel = eraseClipLabel,
-                        onScope = { eraseScope = it },
+                        onScope = { pick ->
+                            eraseClipChoice = pick
+                            eraseClipTouched = true
+                        },
                         onChange = { change ->
-                            if (eraseScope == WatermarkScope.CLIP) {
-                                onUpdateEffects(clip.id) { it.copy(clipErase = change) }
+                            val target = eraseScopeClipId
+                            if (target != null) {
+                                onUpdateEffects(target) { it.copy(clipErase = change) }
                             } else {
                                 onUpdateEffects(null) { it.copy(clipErase = change) }
                             }
@@ -2489,11 +2522,14 @@ fun ConfigScreen(
                 EditorTool.SUBTITLE -> SubtitleSectionContent(subtitles, onSeekLine = seekToSaid)
                 EditorTool.AUTO_DUB -> com.cuscus.ffmpeggui.dub.AutoDubSectionContent(
                     autoDub.copy(
-                        scope = dubScopeChoice,
+                        clips = timeline.clips.mapIndexed { index, one ->
+                            one.id to stringResource(R.string.scope_clip, index + 1)
+                        },
+                        scopeClipId = dubScopeClipId,
                         clipLabel = dubClipLabel,
-                        onScope = { choice ->
-                            dubScopeChoice = choice
-                            onDubScope(choice, selectedIndex.takeIf { it >= 0 })
+                        onScope = { pick ->
+                            dubClipChoice = pick
+                            dubClipTouched = true
                         },
                     ),
                 )

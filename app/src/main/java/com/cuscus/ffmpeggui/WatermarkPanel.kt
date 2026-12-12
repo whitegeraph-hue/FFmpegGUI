@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.rounded.FormatColorFill
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -71,16 +74,62 @@ internal typealias WatermarkChange = (String?, (Watermark?) -> Watermark?) -> Un
 /** Where the box lives: on the clip he has selected, or on the whole video. */
 internal enum class WatermarkScope { CLIP, WHOLE }
 
+/**
+ * Which part of the video a tool applies to, named the way the rest of the editor names it:
+ * "Whole video" first, then one chip per clip, scrolling when there are more than fit. [selected]
+ * is the clip's id, or null for the whole video.
+ */
+@Composable
+internal fun ScopeChipRow(
+    clips: List<Pair<String, String>>,
+    selected: String?,
+    enabled: Boolean,
+    onSelect: (String?) -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+    ) {
+        item {
+            FilterChip(
+                selected = selected == null,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    onSelect(null)
+                },
+                enabled = enabled,
+                label = { Text(stringResource(R.string.scope_whole), maxLines = 1) },
+                leadingIcon = { Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            )
+        }
+        items(clips) { (id, label) ->
+            FilterChip(
+                selected = selected == id,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    onSelect(id)
+                },
+                enabled = enabled,
+                label = { Text(label, maxLines = 1) },
+                leadingIcon = { Icon(Icons.Rounded.Movie, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            )
+        }
+    }
+}
+
 @Composable
 internal fun WatermarkPanel(
     watermark: Watermark?,
     onChange: WatermarkChange,
     enabled: Boolean,
-    /** Which of the two it is on now. */
-    scope: WatermarkScope,
-    /** The selected clip in words he would use ("0:03 to 0:11"), or null when none is selected. */
+    /** Every clip, as its id and the words he reads for it ("Clip 3"). */
+    clips: List<Pair<String, String>>,
+    /** The clip it is on now, or null for the whole video. */
+    scopeClipId: String?,
+    /** The chosen clip in words he would use ("0:03 to 0:11"), or null when it is the whole video. */
     clipLabel: String?,
-    onScope: (WatermarkScope) -> Unit,
+    onScope: (String?) -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
     val haptic = LocalHapticFeedback.current
@@ -98,39 +147,19 @@ internal fun WatermarkPanel(
                 style = MaterialTheme.typography.titleSmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            // Two big badges across the card rather than two small ones at its
-            // edge: the chosen one is unmistakable at a glance, and the row reads as
-            // a choice rather than as a list.
-            Row(
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                modifier = Modifier.fillMaxWidth().selectableGroup(),
-            ) {
-                val choices = listOf(
-                    Triple(WatermarkScope.CLIP, stringResource(R.string.watermark_scope_clip), Icons.Rounded.Movie),
-                    Triple(WatermarkScope.WHOLE, stringResource(R.string.watermark_scope_whole), Icons.Rounded.Public),
-                )
-                choices.forEachIndexed { index, (value, label, icon) ->
-                    OptionTile(
-                        label = label,
-                        selected = value == scope,
-                        onClick = {
-                            if (value != scope) {
-                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                onScope(value)
-                            }
-                        },
-                        icon = icon,
-                        chosenShape = if (index == 0) MaterialShapes.Cookie9Sided else MaterialShapes.Sunny,
-                        enabled = enabled,
-                        badgeSize = 76.dp,
-                    )
-                }
-            }
+            // The same chip row the other tools use to name a clip: "Whole video" first, then
+            // one chip per clip, scrolling when there are more than fit.
+            ScopeChipRow(
+                clips = clips,
+                selected = scopeClipId,
+                enabled = enabled,
+                onSelect = onScope,
+            )
             PanelHint(
                 when {
-                    scope == WatermarkScope.CLIP && clipLabel != null ->
+                    scopeClipId != null && clipLabel != null ->
                         stringResource(R.string.watermark_scope_clip_note, clipLabel)
-                    scope == WatermarkScope.CLIP -> stringResource(R.string.watermark_scope_pick_clip)
+                    scopeClipId != null -> stringResource(R.string.watermark_scope_pick_clip)
                     else -> stringResource(R.string.watermark_scope_whole_note)
                 },
             )

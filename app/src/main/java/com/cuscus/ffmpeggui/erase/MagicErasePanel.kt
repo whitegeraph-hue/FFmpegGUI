@@ -503,11 +503,13 @@ internal fun MagicEraseClipPanel(
     /** A still of the clip to paint on (the editor takes one at the playhead); null while it is not there. */
     frame: Uri?,
     enabled: Boolean,
-    /** Which of the two it is on now: the clip he selected, or the whole video. */
-    scope: WatermarkScope,
-    /** The selected clip in words he would use ("0:03 to 0:11"), or null when none is selected. */
+    /** Every clip, as its id and the words he reads for it ("Clip 3"). */
+    clips: List<Pair<String, String>>,
+    /** The clip it is on now, or null for the whole video. */
+    scopeClipId: String?,
+    /** The chosen clip in words he would use ("0:03 to 0:11"), or null when it is the whole video. */
     clipLabel: String?,
-    onScope: (WatermarkScope) -> Unit,
+    onScope: (String?) -> Unit,
     /** The mask painted for the clip, or null when it does nothing to it. */
     onChange: (ClipErase?) -> Unit,
 ) {
@@ -540,35 +542,16 @@ internal fun MagicEraseClipPanel(
                 style = MaterialTheme.typography.titleSmallEmphasized,
                 color = scheme.onSurface,
             )
-            Row(
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                modifier = Modifier.fillMaxWidth().selectableGroup(),
-            ) {
-                val choices = listOf(
-                    Triple(WatermarkScope.CLIP, stringResource(R.string.watermark_scope_clip), Icons.Rounded.Movie),
-                    Triple(WatermarkScope.WHOLE, stringResource(R.string.watermark_scope_whole), Icons.Rounded.Public),
-                )
-                choices.forEachIndexed { index, (value, label, icon) ->
-                    OptionTile(
-                        label = label,
-                        selected = value == scope,
-                        onClick = {
-                            if (value != scope) {
-                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                onScope(value)
-                            }
-                        },
-                        icon = icon,
-                        chosenShape = if (index == 0) MaterialShapes.Cookie9Sided else MaterialShapes.Sunny,
-                        enabled = enabled,
-                        badgeSize = 76.dp,
-                    )
-                }
-            }
+            com.cuscus.ffmpeggui.ScopeChipRow(
+                clips = clips,
+                selected = scopeClipId,
+                enabled = enabled,
+                onSelect = onScope,
+            )
             when {
-                scope == WatermarkScope.CLIP && clipLabel != null ->
+                scopeClipId != null && clipLabel != null ->
                     PanelHint(stringResource(R.string.erase_scope_clip, clipLabel))
-                scope == WatermarkScope.CLIP -> PanelHint(stringResource(R.string.erase_scope_pick_clip))
+                scopeClipId != null -> PanelHint(stringResource(R.string.erase_scope_pick_clip))
                 else -> PanelHint(stringResource(R.string.watermark_scope_whole_note))
             }
         }
