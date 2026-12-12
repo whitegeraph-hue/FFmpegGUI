@@ -4,12 +4,10 @@ import android.content.Context
 import android.text.format.Formatter
 import com.cuscus.ffmpeggui.R
 import com.cuscus.ffmpeggui.core.model.InstallWeights
-import com.cuscus.ffmpeggui.core.model.ModelInstall
 import com.cuscus.ffmpeggui.dub.DubModel
 import com.cuscus.ffmpeggui.dub.DubModelStore
 import com.cuscus.ffmpeggui.erase.EraseModel
 import com.cuscus.ffmpeggui.erase.EraseVariant
-import com.cuscus.ffmpeggui.marking.MarkingGate
 import com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi
 import java.io.File
 
@@ -43,6 +41,7 @@ object ModelInstalls {
                     temp = File(appContext.cacheDir, "model-download/" + model.folder.replace('/', '-')),
                     expectedBytes = model.installedBytes,
                     store = store.state,
+                    stopStore = store::stop,
                     install = { uris -> store.import(uris) },
                 )
             },
@@ -116,20 +115,15 @@ object ModelInstalls {
             sizeText = Formatter.formatShortFileSize(appContext, DubModel.ARCHIVE_BYTES),
             state = installer.state,
             onStart = {
-                // A voice comes after the AI marks (see MarkingGate): the store would refuse it
-                // after the download, so it is asked before one starts.
-                if (!MarkingGate.allowsImport()) {
-                    installer.refuse(ModelInstall.Reason.UNKNOWN, "the AI marks are not installed")
-                } else {
-                    installer.start(
-                        downloads = listOf(DubModel.ARCHIVE_NAME to DubModel.ARCHIVE_URL),
-                        shape = ModelInstaller.Shape.ARCHIVE,
-                        temp = File(appContext.cacheDir, "model-download/kokoro"),
-                        expectedBytes = DubModel.ARCHIVE_BYTES,
-                        store = store.state,
-                        install = { uris -> uris.firstOrNull()?.let(store::import) },
-                    )
-                }
+                installer.start(
+                    downloads = listOf(DubModel.ARCHIVE_NAME to DubModel.ARCHIVE_URL),
+                    shape = ModelInstaller.Shape.ARCHIVE,
+                    temp = File(appContext.cacheDir, "model-download/kokoro"),
+                    expectedBytes = DubModel.ARCHIVE_BYTES,
+                    store = store.state,
+                    stopStore = store::stop,
+                    install = { uris -> uris.firstOrNull()?.let(store::import) },
+                )
             },
             onCancel = { installer.stop() },
             weights = InstallWeights.ARCHIVE,

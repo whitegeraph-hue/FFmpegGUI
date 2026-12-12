@@ -106,7 +106,17 @@ fun ModelInstallProgress(ui: ModelInstallUi, enabled: Boolean = true, modifier: 
             val total = install?.totalBytes
             if (done != null && total != null && total > 0) {
                 Text(
-                    text = Formatter.formatShortFileSize(context, done) + " / " + Formatter.formatShortFileSize(context, total),
+                    text = stringResource(
+                        R.string.model_install_bytes,
+                        Formatter.formatShortFileSize(context, done),
+                        Formatter.formatShortFileSize(context, total),
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+                // What is still to come, so the number is a wait he can weigh rather than a count.
+                Text(
+                    text = stringResource(R.string.model_install_left, Formatter.formatShortFileSize(context, (total - done).coerceAtLeast(0L))),
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant,
                 )
