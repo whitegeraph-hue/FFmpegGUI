@@ -48,6 +48,7 @@ class TranslationInstallCards(context: Context, private val store: TranslationMo
             title = card.title, sizeText = card.sizeText, state = card.state, weights = card.weights,
             onStart = {
                 if (active.value == null && store.importing.value !is TranslationModelStore.Importing.Working) {
+                    store.dismiss()
                     active.value = repo
                     card.onStart()
                 }

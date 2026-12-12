@@ -373,6 +373,7 @@ private fun PairRow(repo: String, expanded: Boolean, onToggle: () -> Unit, ui: T
     val scheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
     val context = LocalContext.current
+    val busyRepo = ui.installs?.activeRepo?.collectAsState()?.value
     val (from, to) = Languages.pairOf(repo) ?: ("" to "")
     val container by animateColorAsState(if (expanded) scheme.secondaryContainer else scheme.surfaceContainerHigh, motion.defaultEffectsSpec(), label = "pairRow")
     val corner by animateDpAsState(if (expanded) 32.dp else 20.dp, motion.defaultSpatialSpec(), label = "pairCorner")
@@ -402,7 +403,6 @@ private fun PairRow(repo: String, expanded: Boolean, onToggle: () -> Unit, ui: T
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
                 if (ui.installs != null && OpusMt.isRepo(repo) && repo.split('/').none { it == "." || it == ".." }) {
                     val install = remember(ui.installs, repo) { ui.installs.forRepo(repo) }
-                    val busyRepo by ui.installs.activeRepo.collectAsState()
                     com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress(
                         install, enabled = (busyRepo == null || busyRepo == repo) &&
                             ui.importing !is TranslationModelStore.Importing.Working,
@@ -431,7 +431,7 @@ private fun PairRow(repo: String, expanded: Boolean, onToggle: () -> Unit, ui: T
                 Text(stringResource(R.string.translate_step_import), style = MaterialTheme.typography.labelLargeEmphasized)
                 Button(
                     onClick = { picker.launch(arrayOf("*/*")) },
-                    enabled = ui.importing !is TranslationModelStore.Importing.Working,
+                    enabled = busyRepo == null && ui.importing !is TranslationModelStore.Importing.Working,
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) {

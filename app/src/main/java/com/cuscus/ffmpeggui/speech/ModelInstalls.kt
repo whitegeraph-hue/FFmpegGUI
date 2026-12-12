@@ -54,7 +54,7 @@ object ModelInstalls {
         fileCard(context, title, model.folder, model.downloads.map { it.file to it.url },
             model.files.filter { file -> model.downloads.any { it.file == file.name } }
                 .map { it.bytes }.takeIf { it.isNotEmpty() && it.all { bytes -> bytes != null } }
-                ?.sumOf { it ?: 0L }, store.state, store::import)
+                ?.sumOf { it ?: 0L }, store.state, store::stop, store::import)
 
     fun cutout(
         context: Context,
@@ -62,7 +62,7 @@ object ModelInstalls {
         store: com.cuscus.ffmpeggui.cutout.CutoutModelStore,
     ): ModelInstallUi = fileCard(
         context, context.getString(R.string.work_model_cutout_title, model.name), model.folder,
-        listOf(model.fileName to model.downloadUrl), model.bytes, store.state,
+        listOf(model.fileName to model.downloadUrl), model.bytes, store.state, store::stop,
         { uris -> uris.firstOrNull()?.let(store::import) },
     )
 
@@ -77,8 +77,7 @@ object ModelInstalls {
         val downloads = com.cuscus.ffmpeggui.translate.OpusMt.Kind.entries
         return fileCard(context, repo, "translation-" + repo, downloads.filter { !it.optional }.map {
             it.fileName to "${opus.page(repo)}/resolve/main/${it.path}?download=true"
-        }, null, state, { files ->
-            store.dismiss()
+        }, null, state, store::stop, { files ->
             store.import(files, repo)
         })
     }
@@ -90,6 +89,7 @@ object ModelInstalls {
         downloads: List<Pair<String, String>>,
         bytes: Long?,
         state: kotlinx.coroutines.flow.StateFlow<SpeechModelStore.State>,
+        stopStore: () -> Unit,
         importFiles: (List<android.net.Uri>) -> Unit,
     ): ModelInstallUi {
         val app = context.applicationContext
@@ -100,7 +100,7 @@ object ModelInstalls {
             state = installer.state,
             onStart = {
                 installer.start(downloads, ModelInstaller.Shape.FILES,
-                    File(app.cacheDir, "model-download/" + folder.replace('/', '-')), bytes, state, importFiles)
+                    File(app.cacheDir, "model-download/" + folder.replace('/', '-')), bytes, state, stopStore = stopStore, install = importFiles)
             },
             onCancel = installer::stop,
         )
