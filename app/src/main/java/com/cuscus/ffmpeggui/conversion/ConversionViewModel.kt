@@ -3318,24 +3318,18 @@ class ConversionViewModel(
             // really fills, and smooths the time each one takes, so the number falls steadily
             // instead of being read off the last few frames and jumping about.
             publishLog(logs, messages.watermarkFilling(), progress = FILL_BAR_FROM)
-            var lastFrameAt = SystemClock.elapsedRealtime()
-            var eachEma = 0.0
+            val eta = com.cuscus.ffmpeggui.core.erase.FillEta()
             var lastSaid = 0L
             val fillProgress: (Int, Int, com.cuscus.ffmpeggui.core.erase.FillPath?) -> Unit = { done, total, path ->
                 val now = SystemClock.elapsedRealtime()
-                if (done > 0) {
-                    val each = (now - lastFrameAt).coerceAtLeast(1L).toDouble()
-                    eachEma = if (eachEma <= 0.0) each else eachEma * (1.0 - FILL_EMA) + each * FILL_EMA
-                    lastFrameAt = now
-                }
-                val left = if (done > 0) ((total - done).coerceAtLeast(0) * eachEma).toLong() else null
-                val fraction = FILL_BAR_FROM +
-                    (if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f) * (1f - FILL_BAR_FROM)
+                val step = eta.frame(done, total, now)
+                val left = if (done > 0) step.leftMs else null
+                val fraction = FILL_BAR_FROM + step.fraction * (1f - FILL_BAR_FROM)
                 if (now - lastSaid >= FILL_REPORT_EVERY_MS || done >= total) {
                     lastSaid = now
                     publishLog(
                         logs,
-                        messages.watermarkFillProgress(done, total, eachEma.toLong(), InpaintTime.words(left ?: 0L), path),
+                        messages.watermarkFillProgress(done, total, step.eachMs, InpaintTime.words(step.leftMs), path),
                         progress = fraction,
                         leftMs = left,
                     )
@@ -4842,9 +4836,6 @@ class ConversionViewModel(
 
         /** Where the fill's part of the one bar starts: the export takes the first tenth. */
         private const val FILL_BAR_FROM = 0.1f
-
-        /** How much of each new frame's time the smoothed per-frame figure takes. */
-        private const val FILL_EMA = 0.2
         /** How often the fill says where it is: often enough to move, not so often as to flood. */
         private const val FILL_REPORT_EVERY_MS = 2_000L
         private const val DEFAULT_INPUT_NAME = "input"
