@@ -63,12 +63,17 @@ class WatermarkScopeScreenshotTest {
                 assertTrue("watermark tool not clickable", Ui.clickScrolling("Remove watermark"))
                 assertTrue("scope control missing", Ui.waitFor("Where it applies", 20_000))
                 shot("watermark-scope-whole-video")
-                // Pick the clip on the timeline, then move the box onto it.
+                // A clip has to be selected before "This clip" can mean anything: the
+                // sheet is closed, the clip is picked on the timeline, the tool reopened.
+                Ui.click("Done")
+                Thread.sleep(900)
                 Ui.clickScrolling("ci-test-video")
                 Thread.sleep(900)
+                Ui.clickScrolling("Remove watermark")
+                Thread.sleep(1_200)
                 shot("watermark-scope-clip-selected")
                 assertTrue("could not switch to this clip", Ui.click("This clip"))
-                Thread.sleep(1_400)
+                Thread.sleep(1_600)
                 shot("watermark-scope-one-clip")
             } catch (e: Throwable) {
                 Ui.dump()
