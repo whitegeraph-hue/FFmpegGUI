@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import com.cuscus.ffmpeggui.core.erase.InpaintArea
+import com.cuscus.ffmpeggui.core.erase.MaskPatch
 import com.cuscus.ffmpeggui.core.provenance.AiDisclosure
 import com.cuscus.ffmpeggui.core.provenance.PngXmp
 import com.cuscus.ffmpeggui.core.provenance.Xmp
@@ -346,11 +347,37 @@ class EraseEngine(
     }
 
     /**
+     * The patch a painted mask needs in a [width] x [height] frame (see [MaskPatch]):
+     * the box the paint covers, and only the painted pixels inside it filled, so an
+     * erase on a clip takes away what was painted and leaves the rest of the frame
+     * as it was. Null when the mask cannot be read or nothing is painted on it.
+     *
+     * The mask is painted at the frame's own size (see HdrSources.blankMask), so it
+     * is read at that size, and the box is grown and cut the way [patchFor] cuts one:
+     * the pixels the model is shown, and the pixels it may change, are the same as a
+     * still's, on a frame of a video.
+     */
+    fun patchForMask(maskPath: String, width: Int, height: Int): Patch? {
+        val mask = maskBitmap(maskPath, width, height) ?: return null
+        try {
+            val painted = BooleanArray(width * height)
+            val row = IntArray(width)
+            for (y in 0 until height) {
+                mask.getPixels(row, 0, width, 0, y, width, 1)
+                for (x in 0 until width) painted[y * width + x] = (row[x] ushr 24) > 127
+            }
+            val plan = MaskPatch.of(painted, width, height, max(2, max(width, height) / GROW_PARTS)) ?: return null
+            return patchFor(plan.box, width, height, plan.letters)
+        } finally {
+            mask.recycle()
+        }
+    }
+
+    /**
      * [patch] (the model's square, cut out of the frame) with its erased part
      * filled in, changed where it stands: the same fill a still gets, on a
      * picture a fifth of the size, so a whole frame is never read or written.
-     */
-    suspend fun fillPatch(variant: EraseVariant, patch: Bitmap, plan: Patch): Bitmap =
+     */    suspend fun fillPatch(variant: EraseVariant, patch: Bitmap, plan: Patch): Bitmap =
         withContext(Dispatchers.Default) {
             val n = InpaintArea.SIDE
             if (patch.width != n || patch.height != n) throw Unreadable()

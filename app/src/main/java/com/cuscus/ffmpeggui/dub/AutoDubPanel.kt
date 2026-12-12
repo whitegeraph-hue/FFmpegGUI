@@ -281,11 +281,11 @@ fun AutoDubSectionContent(ui: AutoDubUi) {
                     )
                     // The clip it is on, in the words he reads on the timeline.
                     if (ui.scope == DubScopeChoice.CLIP && ui.clipLabel != null) {
-                        Text(
-                            ui.clipLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = scheme.onSurfaceVariant,
-                        )
+                        PanelHint(stringResource(R.string.dub_scope_clip, ui.clipLabel))
+                    } else if (ui.scope == DubScopeChoice.CLIP) {
+                        PanelHint(stringResource(R.string.dub_scope_pick_clip))
+                    } else {
+                        PanelHint(stringResource(R.string.watermark_scope_whole_note))
                     }
                 }
                 DubBlock(

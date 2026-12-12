@@ -20,6 +20,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -39,6 +40,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -78,17 +82,24 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.cuscus.ffmpeggui.LocalSubjectCut
+import com.cuscus.ffmpeggui.WatermarkScope
 import com.cuscus.ffmpeggui.MaskKind
 import com.cuscus.ffmpeggui.R
 import com.cuscus.ffmpeggui.RefineMaskDialog
 import com.cuscus.ffmpeggui.conversion.CutoutStatus
 import com.cuscus.ffmpeggui.conversion.EraseProblem
 import com.cuscus.ffmpeggui.conversion.EraseStatus
+import com.cuscus.ffmpeggui.core.model.ClipErase
+import com.cuscus.ffmpeggui.core.model.WatermarkMethod
 import com.cuscus.ffmpeggui.cutout.MaskRefiner
 import com.cuscus.ffmpeggui.cutout.RefineEngine
 import com.cuscus.ffmpeggui.hdr.HdrSources
 import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
+import com.cuscus.ffmpeggui.ui.expressive.OptionTile
+import com.cuscus.ffmpeggui.ui.expressive.OptionTileRow
+import com.cuscus.ffmpeggui.ui.expressive.PanelCard
 import com.cuscus.ffmpeggui.ui.expressive.PanelHint
+import com.cuscus.ffmpeggui.ui.expressive.TileOption
 import com.cuscus.ffmpeggui.ui.expressive.springPress
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -474,5 +485,176 @@ private fun ActionTile(
         Spacer(modifier = Modifier.height(12.dp))
         Text(title, style = MaterialTheme.typography.titleMediumEmphasized, color = content)
         Text(text, style = MaterialTheme.typography.bodySmall, color = content.copy(alpha = 0.85f))
+    }
+}
+
+/**
+ * The magic eraser on a clip: paint over what should go on one frame of it, and
+ * what is painted is filled in across that clip's own frames (see ClipErase),
+ * every other clip left as it was. The whole video is the other choice, and is
+ * the same picture eraser he already has.
+ *
+ * The fill runs with the export, the way the watermark's AI fill does, so this
+ * panel only settles what goes and how: the mask, and which model fills it in.
+ */
+@Composable
+internal fun MagicEraseClipPanel(
+    erase: ClipErase?,
+    /** A still of the clip to paint on (the editor takes one at the playhead); null while it is not there. */
+    frame: Uri?,
+    enabled: Boolean,
+    /** Which of the two it is on now: the clip he selected, or the whole video. */
+    scope: WatermarkScope,
+    /** The selected clip in words he would use ("0:03 to 0:11"), or null when none is selected. */
+    clipLabel: String?,
+    onScope: (WatermarkScope) -> Unit,
+    /** The mask painted for the clip, or null when it does nothing to it. */
+    onChange: (ClipErase?) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
+    val ui = LocalMagicErase.current
+    val coroutine = rememberCoroutineScope()
+    var painting by remember(frame, erase?.mask) { mutableStateOf<String?>(null) }
+    var preparing by remember { mutableStateOf(false) }
+
+    /** Opens the brushes on a blank mask over the frame: what he paints is what goes. */
+    fun paint() {
+        val still = frame ?: return
+        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+        preparing = true
+        coroutine.launch {
+            val blank = runCatching { withContext(Dispatchers.IO) { HdrSources.blankMask(context, still) } }.getOrNull()
+            preparing = false
+            painting = blank
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        // Where it applies, before anything is painted: the same two shapes the rest of
+        // the editor uses for a choice.
+        PanelCard {
+            Text(
+                text = stringResource(R.string.watermark_scope_title),
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = scheme.onSurface,
+            )
+            Row(
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+            ) {
+                val choices = listOf(
+                    Triple(WatermarkScope.CLIP, stringResource(R.string.watermark_scope_clip), Icons.Rounded.Movie),
+                    Triple(WatermarkScope.WHOLE, stringResource(R.string.watermark_scope_whole), Icons.Rounded.Public),
+                )
+                choices.forEachIndexed { index, (value, label, icon) ->
+                    OptionTile(
+                        label = label,
+                        selected = value == scope,
+                        onClick = {
+                            if (value != scope) {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                onScope(value)
+                            }
+                        },
+                        icon = icon,
+                        chosenShape = if (index == 0) MaterialShapes.Cookie9Sided else MaterialShapes.Sunny,
+                        enabled = enabled,
+                        badgeSize = 76.dp,
+                    )
+                }
+            }
+            if (scope == WatermarkScope.CLIP && clipLabel != null) {
+                Text(clipLabel, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+            } else if (scope == WatermarkScope.WHOLE) {
+                PanelHint(stringResource(R.string.watermark_scope_whole_note))
+            }
+        }
+
+        PanelCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoFixHigh,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(28.dp),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.erase_tool_title),
+                        style = MaterialTheme.typography.titleMediumEmphasized,
+                        color = scheme.onSurface,
+                    )
+                    PanelHint(stringResource(R.string.erase_intro))
+                }
+            }
+            FilledTonalButton(
+                onClick = { paint() },
+                enabled = enabled && frame != null && !preparing,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                Icon(Icons.Rounded.Brush, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.erase_paint), style = MaterialTheme.typography.labelLargeEmphasized)
+            }
+            if (erase != null) {
+                // How it is filled in, once there is something to fill: the same two models
+                // the watermark's AI fill offers, on the clip's own frames.
+                Text(
+                    text = stringResource(R.string.watermark_ai_model),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.onSurfaceVariant,
+                )
+                OptionTileRow(
+                    options = listOf(
+                        TileOption(WatermarkMethod.AI_FAST, stringResource(R.string.watermark_ai_fast), Icons.Rounded.Bolt),
+                        TileOption(WatermarkMethod.AI_BEST, stringResource(R.string.watermark_ai_best), Icons.Rounded.Diamond),
+                    ),
+                    selected = erase.method,
+                    onSelect = { method -> onChange(erase.copy(method = method)) },
+                    enabled = enabled,
+                )
+                PanelHint(
+                    stringResource(
+                        if (erase.method == WatermarkMethod.AI_BEST) R.string.watermark_ai_best_hint else R.string.watermark_ai_fast_hint,
+                    ),
+                )
+                OutlinedButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        onChange(null)
+                    },
+                    enabled = enabled,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.watermark_clear), style = MaterialTheme.typography.labelLargeEmphasized)
+                }
+            }
+        }
+    }
+
+    val paintOn = frame
+    painting?.let { maskPath ->
+        if (paintOn != null) {
+            RefineMaskDialog(
+                uri = paintOn,
+                maskPath = maskPath,
+                engine = ui?.refine,
+                onDone = { mask ->
+                    painting = null
+                    onChange(ClipErase(mask = mask, method = erase?.method ?: WatermarkMethod.AI_FAST))
+                },
+                onDismiss = { painting = null },
+                title = stringResource(R.string.erase_title),
+                startTool = MaskRefiner.Tool.MAGIC,
+                kind = MaskKind.ERASE,
+            )
+        }
     }
 }
