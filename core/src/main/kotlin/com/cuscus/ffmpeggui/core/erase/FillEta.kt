@@ -27,18 +27,30 @@ class FillEta(
     )
 
     private var averageMs = 0.0
+    private var firstAtMs = 0L
     private var lastAtMs = 0L
     private var lastLeftMs = Long.MAX_VALUE
     private var started = false
 
     /** A frame was filled: [done] of [total], at [atMs] (any clock, in milliseconds). */
     fun frame(done: Int, total: Int, atMs: Long): Step {
-        if (started && done > 0) {
-            val each = (atMs - lastAtMs).coerceAtLeast(1L).toDouble()
-            averageMs = if (averageMs <= 0.0) each else averageMs * (1.0 - share) + each * share
+        if (!started) {
+            // The first call may already be a filled frame: the time it took is what the
+            // frames before it cost, so the average starts from that rather than from zero.
+            started = true
+            firstAtMs = atMs
+            lastAtMs = atMs
         }
-        started = true
-        lastAtMs = atMs
+        if (done > 0) {
+            val each = if (averageMs <= 0.0) {
+                // Nothing measured yet: everything since the first call, over the frames done.
+                (atMs - firstAtMs).coerceAtLeast(1L).toDouble() / done
+            } else {
+                (atMs - lastAtMs).coerceAtLeast(1L).toDouble()
+            }
+            averageMs = if (averageMs <= 0.0) each else averageMs * (1.0 - share) + each * share
+            lastAtMs = atMs
+        }
         val remaining = (total - done).coerceAtLeast(0)
         val estimate = (remaining * averageMs).toLong()
         // The figure falls or stays; it never grows back, however slow the frame just was.
