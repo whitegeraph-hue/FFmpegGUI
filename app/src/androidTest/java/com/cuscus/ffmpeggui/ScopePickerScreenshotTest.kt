@@ -61,9 +61,15 @@ class ScopePickerScreenshotTest {
                 // Close it and open another tool: the same picker, in the same place.
                 Ui.back()
                 Thread.sleep(1_200)
-                assertTrue("speed tool not clickable", Ui.clickScrolling("Speed"))
-                assertTrue("no picker in the speed tool's header", Ui.waitFor("Whole video", 20_000))
-                shot("scope-picker-speed")
+                // Trim sits near the start of the row, so it is reachable without a long scroll.
+                var opened = Ui.clickScrolling("Trim")
+                if (!opened) {
+                    Ui.swipeRow("200 2175", "1000 2175")
+                    opened = Ui.clickScrolling("Trim")
+                }
+                assertTrue("trim tool not clickable", opened)
+                assertTrue("no picker in the trim tool's header", Ui.waitFor("Whole video", 20_000))
+                shot("scope-picker-trim")
             } catch (e: Throwable) {
                 Ui.dump()
                 shot("scope-picker-timeout")

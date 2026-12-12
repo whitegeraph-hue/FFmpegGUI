@@ -69,7 +69,8 @@ class WatermarkPlacementScreenshotTest {
                 assertTrue("could not pick MP4", picked)
                 assertTrue("editor never showed 'Scenes'", Ui.waitFor("Scenes", 90_000))
                 assertTrue("watermark tool not clickable", Ui.clickScrolling("Remove watermark"))
-                assertTrue("scope control missing", Ui.waitFor("Where it applies", 20_000))
+                // The picker beside the title is the scope control now: "Whole video" is its first chip.
+                assertTrue("scope control missing", Ui.waitFor("Whole video", 20_000))
                 // The box the finger is going to take hold of: the tool puts one on the video,
                 // and "Whole video" says it covers the whole of it.
                 assertTrue("could not put a box on the video", Ui.click("Put a box over the logo"))

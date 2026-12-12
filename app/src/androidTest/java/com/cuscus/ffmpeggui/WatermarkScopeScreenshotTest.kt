@@ -96,7 +96,8 @@ class WatermarkScopeScreenshotTest {
                     }
                 }
                 assertTrue("the watermark tool never came into the clip's own row", found)
-                assertTrue("scope control missing", Ui.waitFor("Where it applies", 20_000))
+                // The picker beside the title is the scope control now: "Whole video" is its first chip.
+                assertTrue("scope control missing", Ui.waitFor("Whole video", 20_000))
                 shot("watermark-scope-clip-selected")
                 // A box has to exist before either scope means anything.
                 assertTrue("could not put a box on the video", Ui.click("Put a box over the logo"))
