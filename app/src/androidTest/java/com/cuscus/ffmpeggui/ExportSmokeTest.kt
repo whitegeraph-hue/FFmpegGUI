@@ -91,10 +91,23 @@ class ExportSmokeTest {
 
     @Test
     fun sameFileHasDifferentDetectionsInTwoClips() = runBlocking {
-        val input = File(context.cacheDir, "ci-scoped-analysis.mkv")
+        val input = File(context.cacheDir, "ci-scoped-analysis.mov")
         testAssets.open(input.name).use { src -> input.outputStream().use { src.copyTo(it) } }
         val source = android.net.Uri.fromFile(input).toString()
-        val reader = com.cuscus.ffmpeggui.media.FfmpegEditAnalysis(context, FfmpegKitExecutor())
+        val executor = FfmpegKitExecutor()
+        val traced = object : com.cuscus.ffmpeggui.core.engine.FfmpegExecutor {
+            override suspend fun execute(command: com.cuscus.ffmpeggui.core.command.FfmpegCommand,
+                onLog: (String) -> Unit): ExecutionResult {
+                android.util.Log.i("CI-A11Y", "SCOPE_ANALYSIS command=${command.arguments}")
+                return executor.execute(command) { line ->
+                    onLog(line)
+                    if (line.contains("silence") || line.contains("pts_time") || line.contains("audio:") || line.contains("Stream #0")) {
+                        android.util.Log.i("CI-A11Y", "SCOPE_ANALYSIS $line")
+                    }
+                }
+            }
+        }
+        val reader = com.cuscus.ffmpeggui.media.FfmpegEditAnalysis(context, traced)
         val first = com.cuscus.ffmpeggui.core.editing.AnalysisWindow(0, 3000, 0)
         val second = com.cuscus.ffmpeggui.core.editing.AnalysisWindow(5000, 3000, 3000)
         val pauses = checkNotNull(reader.silencesOf(source, 9000, window = second))
