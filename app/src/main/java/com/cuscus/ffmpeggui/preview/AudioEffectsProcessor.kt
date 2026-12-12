@@ -252,14 +252,17 @@ internal fun processingPlayer(context: Context, vararg processors: AudioProcesso
             .setEnableAudioOutputPlaybackParameters(trial != SoundTrial.SONIC)
             .apply {
                 if (shortClips != null) setAudioTrackBufferSizeProvider { minimum, encoding, mode, frameSize, rate, bitrate, speed ->
-                    // The default hardware-speed buffer can be longer than the first item's PCM.
-                    // AudioTrack then never reaches its start threshold, holding Media3 at zero.
-                    // Keep the default sizing on normal footage, and the device-provided floor
-                    // for short clips (never ask AudioTrack for less than it can safely accept).
-                    if (shortClips() && mode == DefaultAudioSink.OUTPUT_MODE_PCM) minimum
-                    else DefaultAudioSink.AudioTrackBufferSizeProvider.DEFAULT.getBufferSizeInBytes(
+                    val normal = DefaultAudioSink.AudioTrackBufferSizeProvider.DEFAULT.getBufferSizeInBytes(
                         minimum, encoding, mode, frameSize, rate, bitrate, speed,
                     )
+                    // A hardware-speed buffer sized for several seconds can leave a short item
+                    // below AudioTrack's start threshold, holding Media3 at zero. Leave ordinary
+                    // footage alone. Keep up to 750ms of PCM for short items, above the device's
+                    // minimum, so decoder or scheduling jitter does not empty the buffer.
+                    if (shortClips() && mode == DefaultAudioSink.OUTPUT_MODE_PCM) {
+                        val cap = ((rate.toLong() * 750L / 1000L) * frameSize).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                        normal.coerceAtMost(cap.coerceAtLeast(minimum))
+                    } else normal
                 }
             }
             .setAudioProcessors(arrayOf(*processors))

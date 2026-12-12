@@ -64,6 +64,8 @@ class EditorOpenScreenshotTest {
             com.cuscus.ffmpeggui.projects.ProjectJson.write(project)))
         try {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {
+                // ACTION_VIEW tests bypass onboarding; a fresh launch to Home does not.
+                if (Ui.waitFor("Skip", 5000)) Ui.tap("Skip")
                 var found = Ui.waitFor(name, 8_000)
                 repeat(5) {
                     if (!found) {

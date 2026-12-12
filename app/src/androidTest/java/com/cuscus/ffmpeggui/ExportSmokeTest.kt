@@ -345,7 +345,9 @@ class ExportSmokeTest {
                 Triple("hardware-params-only", 4, true), Triple("processor-only", 4, true),
                 Triple("both-no-tap", 4, true), Triple("both-short-buffer", 4, true),
                 Triple("audio-bypass-reference", 4, true),
-            )
+            ) + listOf(500, 750, 1000, 1250, 1500, 1750).flatMap { cap ->
+                listOf(Triple("cap-$cap", 3, true), Triple("cap-$cap", 4, true))
+            }
             for ((kind, count, audio) in controls) {
                 val done = java.util.concurrent.CountDownLatch(1)
                 val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
@@ -353,18 +355,25 @@ class ExportSmokeTest {
                     var wrapper: com.cuscus.ffmpeggui.preview.EditorPreviewPlayer? = null
                     val exo = when (kind) {
                         "stock", "stock-long" -> androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
-                        "hardware-params-only", "processor-only", "both-no-tap", "both-short-buffer", "audio-bypass-reference" -> {
+                        in setOf("hardware-params-only", "processor-only", "both-no-tap", "both-short-buffer", "audio-bypass-reference") +
+                            setOf("cap-500", "cap-750", "cap-1000", "cap-1250", "cap-1500", "cap-1750") -> {
                             val renderer = object : androidx.media3.exoplayer.DefaultRenderersFactory(context) {
                                 override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean,
                                     enableAudioOutputPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink {
                                     val builder = androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
                                         .setEnableFloatOutput(false)
-                                        .setEnableAudioOutputPlaybackParameters(kind in setOf("hardware-params-only", "both-no-tap", "both-short-buffer"))
-                                    if (kind in setOf("processor-only", "both-no-tap", "both-short-buffer")) {
+                                        .setEnableAudioOutputPlaybackParameters(kind.startsWith("cap-") || kind in setOf("hardware-params-only", "both-no-tap", "both-short-buffer"))
+                                    if (kind.startsWith("cap-") || kind in setOf("processor-only", "both-no-tap", "both-short-buffer")) {
                                         builder.setAudioProcessors(arrayOf(com.cuscus.ffmpeggui.preview.AudioEffectsProcessor({ emptyList() }, null)))
                                     }
                                     if (kind == "both-short-buffer") {
                                         builder.setAudioTrackBufferSizeProvider { minBuffer, _, _, _, _, _, _ -> minBuffer }
+                                    }
+                                    if (kind.startsWith("cap-")) {
+                                        val capMs = kind.substringAfter('-').toLong()
+                                        builder.setAudioTrackBufferSizeProvider { minimum, _, _, frameSize, rate, _, _ ->
+                                            (((rate.toLong() * capMs) / 1000L) * frameSize).toInt().coerceAtLeast(minimum)
+                                        }
                                     }
                                     return builder.build()
                                 }
@@ -380,6 +389,13 @@ class ExportSmokeTest {
                             .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, !audio).build()
                         val frames = java.util.concurrent.atomic.AtomicInteger()
                         exo.setVideoFrameMetadataListener { _, _, _, _ -> frames.incrementAndGet() }
+                        val audioGaps = mutableListOf<Long>()
+                        exo.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                            override fun onAudioUnderrun(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                                bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
+                                audioGaps += elapsedSinceLastFeedMs
+                            }
+                        })
                         val msPerItem = if (kind == "stock-long") 4000L else 2000L
                         val periods = (0 until count).map { i -> androidx.media3.common.MediaItem.Builder().setUri(uri)
                             .setClippingConfiguration(androidx.media3.common.MediaItem.ClippingConfiguration.Builder()
@@ -392,7 +408,7 @@ class ExportSmokeTest {
                         main.postDelayed({
                             try {
                                 val wall = android.os.SystemClock.elapsedRealtime() - start
-                                android.util.Log.i("CI-A11Y", "PREVIEW_CONTROL kind=$kind clips=$count msPerItem=$msPerItem audio=$audio wall=$wall item=${exo.currentMediaItemIndex} pos=${exo.currentPosition} buffered=${exo.bufferedPosition} state=${exo.playbackState} isPlaying=${exo.isPlaying} frames=${frames.get()} error=${exo.playerError?.errorCodeName}")
+                                android.util.Log.i("CI-A11Y", "PREVIEW_CONTROL kind=$kind clips=$count msPerItem=$msPerItem audio=$audio wall=$wall item=${exo.currentMediaItemIndex} pos=${exo.currentPosition} buffered=${exo.bufferedPosition} state=${exo.playbackState} isPlaying=${exo.isPlaying} frames=${frames.get()} underruns=${audioGaps.size} feedGapMs=$audioGaps error=${exo.playerError?.errorCodeName}")
                             } catch (e: Throwable) { failure.set(e) }
                             finally { wrapper?.release() ?: exo.release(); done.countDown() }
                         }, 4200L)
