@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import androidx.compose.material.icons.rounded.BrandingWatermark
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -215,41 +217,39 @@ class SmartPanelsScreenshotTest {
     }
 
     @Test
-    fun compareScopeHeadersWithSameFourClipProject() {
+    fun scopeHeaderKeepsTheChosenClipAfterCloseAndRestore() {
         val project = com.cuscus.ffmpeggui.core.timeline.Timeline((1..4).map { i ->
             com.cuscus.ffmpeggui.core.timeline.Clip("clip-$i", "source", (i - 1) * 2000L, i * 2000L)
         })
-        rule.setContent {
-            val selected = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>("clip-4") }
-            val collapsed = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-            androidx.compose.foundation.layout.Column {
-                androidx.compose.material3.TextButton(onClick = { collapsed.value = !collapsed.value }) {
-                    androidx.compose.material3.Text("Switch layout")
-                }
+        val restoration = androidx.compose.ui.test.StateRestorationTester(rule)
+        restoration.setContent {
+            val selected = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>("clip-4") }
+            val open = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(true) }
+            if (open.value) {
                 ToolPanel(
                     title = "Remove watermark",
-                    collapsedScope = if (collapsed.value) {
-                        selected.value?.let { "Clip ${it.substringAfterLast('-')}" } ?: "Whole video"
-                    } else null,
-                    scopePicker = { close ->
+                    scopePicker = {
                         ScopeChipRow(project.clips.mapIndexed { i, clip -> clip.id to "Clip ${i + 1}" },
-                            selected.value, true) { picked -> selected.value = picked; close() }
+                            selected.value, true) { picked -> selected.value = picked }
                     },
-                    onDone = {},
+                    onDone = { open.value = false },
                     icon = androidx.compose.material.icons.Icons.Rounded.BrandingWatermark,
-                ) { androidx.compose.material3.Text("Same four clips in both layouts") }
+                ) { androidx.compose.material3.Text("Four-clip project") }
+            } else {
+                androidx.compose.material3.TextButton(onClick = { open.value = true }) { androidx.compose.material3.Text("Reopen") }
             }
         }
         rule.onNodeWithText("Remove watermark").assertExists()
-        rule.onNodeWithText("Clip 4").assertExists()
+        rule.onNodeWithText("Clip 4").assertIsSelected()
         shot("scope-four-clips-a-strip")
-        rule.onNodeWithText("Switch layout").performClick()
-        shot("scope-four-clips-b-collapsed")
-        rule.onNodeWithText("Clip 4").performClick()
-        shot("scope-four-clips-b-open")
         rule.onNodeWithText("Clip 3").performClick()
-        rule.onNodeWithText("Clip 3").assertExists()
-        shot("scope-four-clips-b-after-pick")
+        rule.onNodeWithText("Clip 3").assertIsSelected()
+        restoration.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("Clip 3").assertIsSelected()
+        rule.onNodeWithContentDescription(context.getString(R.string.panel_done)).performClick()
+        rule.onNodeWithText("Reopen").performClick()
+        rule.onNodeWithText("Clip 3").assertIsSelected()
+        shot("scope-four-clips-after-restore-and-reopen")
     }
 
     @Test

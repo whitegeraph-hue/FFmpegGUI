@@ -1221,6 +1221,7 @@ fun ConfigScreen(
         if (audioMode) {
             return@let listOf(
                 item(EditorTool.CLIP_TRIM, clip.id),
+                item(EditorTool.AUDIO_SILENCE, clip.id),
                 item(EditorTool.SPEED, clip.id),
                 item(EditorTool.VOLUME, clip.id),
                 item(EditorTool.AUDIO_DENOISE, clip.id),
@@ -1231,6 +1232,11 @@ fun ConfigScreen(
         listOfNotNull(
             item(EditorTool.CLIP_TRIM, clip.id),
             freezeHere(clip.id),
+            item(EditorTool.SMART_CUTS, clip.id),
+            item(EditorTool.SMART_SCENES, clip.id),
+            item(EditorTool.SMART_BEATS, clip.id),
+            item(EditorTool.SUBTITLE, clip.id),
+            if (gifMode) null else item(EditorTool.AUTO_DUB, clip.id),
             // A still picture can slowly zoom or pan over itself.
             if (selectedClipIsStill) item(EditorTool.MOTION, clip.id) else null,
             item(EditorTool.SPEED, clip.id),
@@ -1751,7 +1757,7 @@ fun ConfigScreen(
     // scope chip used to sit. Picking a chip selects that clip on the timeline, so every tool
     // that already follows the selection follows it, and there is never a second idea of what
     // the tool is about.
-    val scopePicker: @Composable (() -> Unit) -> Unit = { close ->
+    val scopePicker: @Composable () -> Unit = {
         com.cuscus.ffmpeggui.ScopeChipRow(
             clips = timeline.clips.mapIndexed { index, one -> one.id to stringResource(R.string.scope_clip, index + 1) },
             selected = scopeClipId,
@@ -1766,7 +1772,6 @@ fun ConfigScreen(
                     }
                     selectClip(picked)
                 }
-                close()
             },
         )
     }

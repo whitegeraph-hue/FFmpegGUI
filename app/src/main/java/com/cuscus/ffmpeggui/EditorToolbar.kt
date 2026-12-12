@@ -453,10 +453,8 @@ fun ToolPanel(
     /** The scope at a glance, or null for a tool that says it in its own words. */
     scope: String? = null,
     /** The clip picker belongs to the header, on its own line below the full title. */
-    scopePicker: (@Composable (close: () -> Unit) -> Unit)? = null,
+    scopePicker: (@Composable () -> Unit)? = null,
     onHeaderHeight: ((Int) -> Unit)? = null,
-    /** Null keeps the strip visible; a label makes it collapse to one pill after selection. */
-    collapsedScope: String? = null,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
@@ -477,7 +475,6 @@ fun ToolPanel(
             .clip(if (rounded) RoundedCornerShape(28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        var choicesOpen by remember(title, collapsedScope != null) { mutableStateOf(false) }
         Column(modifier = Modifier.fillMaxWidth().onSizeChanged { onHeaderHeight?.invoke(it.height) }) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -512,18 +509,16 @@ fun ToolPanel(
                     )
                 }
             }
-            if (scopePicker != null && (collapsedScope == null || choicesOpen)) {
+            if (scopePicker != null) {
                 Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    scopePicker { choicesOpen = false }
+                    scopePicker()
                 }
-            } else if (scope != null || collapsedScope != null) {
-                val label = collapsedScope ?: scope.orEmpty()
+            } else if (scope != null) {
                 Box(modifier = Modifier.padding(start = 16.dp, bottom = 4.dp)) {
-                    Box(modifier = Modifier.heightIn(min = 36.dp)
-                        .then(if (collapsedScope != null) Modifier.clickable(role = Role.Button) { choicesOpen = true } else Modifier),
+                    Box(modifier = Modifier.heightIn(min = 36.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        Text(label, style = MaterialTheme.typography.labelMediumEmphasized,
+                        Text(scope, style = MaterialTheme.typography.labelMediumEmphasized,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
                                 .padding(horizontal = 10.dp, vertical = 3.dp))
