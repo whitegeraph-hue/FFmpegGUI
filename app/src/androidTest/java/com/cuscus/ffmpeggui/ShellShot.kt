@@ -60,8 +60,16 @@ object Ui {
         nodes.forEach { android.util.Log.i("CI-A11Y", "${it.className} click=${it.isClickable} '${label(it)}'") }
     }
 
-    private fun find(text: String): android.view.accessibility.AccessibilityNodeInfo? =
-        all().firstOrNull { label(it).contains(text, ignoreCase = true) }
+    /**
+     * The node showing [text]: an exact label wins over one that merely contains it. Without
+     * that, "Put a box over the logo" matched the panel's own hint ("Put a box over the logo,
+     * then choose how it goes") before the button, and the click went to the card around it.
+     */
+    private fun find(text: String): android.view.accessibility.AccessibilityNodeInfo? {
+        val nodes = all()
+        return nodes.firstOrNull { label(it).equals(text, ignoreCase = true) }
+            ?: nodes.firstOrNull { label(it).contains(text, ignoreCase = true) }
+    }
 
     /** Whether the node showing [text] says it is selected; null when there is no such node. */
     fun selected(text: String): Boolean? = find(text)?.isSelected
