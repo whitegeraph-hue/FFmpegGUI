@@ -99,7 +99,9 @@ object GlyphMask {
         }
         val share = covered.toFloat() / count
         val inside = if (covered > 0) insideSum / covered else typical
-        val separation = if (inside > 0.0) typical / inside else 0.0
+        // A mark that sits perfectly still has no spread at all: that is the strongest
+        // separation there is, not the weakest, so it must not divide by zero into a zero.
+        val separation = typical / inside.coerceAtLeast(0.5)
         val confident = covered > 0 && separation >= MIN_SEPARATION && share in MIN_SHARE..MAX_SHARE
         val note = when {
             covered == 0 -> "nothing stood still in the box"
