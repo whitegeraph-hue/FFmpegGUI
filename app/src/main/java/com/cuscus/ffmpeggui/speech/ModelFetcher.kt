@@ -54,10 +54,26 @@ object ModelFetcher {
     ): Unit = withContext(Dispatchers.IO) {
         target.parentFile?.mkdirs()
         val held = target.takeIf { it.isFile }?.length() ?: 0L
-        val opened = open(url, from = held)
+        var opened = open(url, from = held)
+        var plan = DownloadResume.of(held, opened.code, opened.contentRange, opened.length)
+        // Kept before a fresh request replaces the plan: the card has to be told that this file
+        // started again, not that it carried on.
+        val restarted = plan.restart
+        if (plan.restart) {
+            // The server would not continue from what is here (the whole file, a range that starts
+            // somewhere else, a 416 that does not add up). That file starts again with a plain
+            // request from zero, and not one byte of the answer just received is written anywhere:
+            // an error body is not the file.
+            opened.stream.close()
+            opened = open(url, from = 0L)
+            plan = DownloadResume.of(0L, opened.code, opened.contentRange, opened.length)
+            if (plan.restart) {
+                opened.stream.close()
+                throw Server(opened.code)
+            }
+        }
         try {
-            val plan = DownloadResume.of(held, opened.code, opened.contentRange, opened.length)
-            onResume(held, plan.restart)
+            onResume(held, restarted)
             if (plan.complete) {
                 onProgress(held, plan.total)
                 return@withContext

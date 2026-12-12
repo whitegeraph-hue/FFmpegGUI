@@ -60,7 +60,36 @@ class DownloadResumeTest {
         assertNull(DownloadResume.wholeOf("bytes 100-999/*"))
         assertNull(DownloadResume.wholeOf(null))
         assertNull(DownloadResume.wholeOf("nonsense"))
-        // A server that gives no length for a 206 is counted from the part: what has come plus what is coming.
-        assertEquals(120L + 30L, DownloadResume.of(120, 206, null, 30).total)
+        // A 206 with a range that says where it starts is counted from the part when the whole size is not given.
+        assertEquals(150L, DownloadResume.of(120, 206, "bytes 120-149/150", 30).total)
+    }
+
+    @Test
+    fun `a range that does not start where the part ends starts that file again`() {
+        // A 206 from the beginning, while 120 bytes are on the phone: joining them would put the
+        // wrong bytes at the wrong place, so the part goes and the file is fetched from zero.
+        val fromZero = DownloadResume.of(120, 206, "bytes 0-999/1000", 1000)
+        assertEquals(0L, fromZero.from)
+        assertTrue(fromZero.restart)
+        assertFalse(fromZero.complete)
+        assertEquals(1000L, fromZero.total)
+        // A range that starts past the part, one that starts short of it, and one that says nothing.
+        assertTrue(DownloadResume.of(120, 206, "bytes 200-999/1000", 800).restart)
+        assertTrue(DownloadResume.of(120, 206, "bytes 100-999/1000", 900).restart)
+        assertTrue(DownloadResume.of(120, 206, null, 900).restart)
+        // And the offset that does line up is still a continue.
+        assertFalse(DownloadResume.of(120, 206, "bytes 120-999/1000", 880).restart)
+    }
+
+    @Test
+    fun `a 416 whose total is not what the part holds starts that file again`() {
+        // The part is shorter than the file the server describes: the file is not complete, and the
+        // part cannot be kept, so a plain request from zero is what happens next.
+        val plan = DownloadResume.of(partBytes = 120, status = 416, contentRange = "bytes */1000", contentLength = null)
+        assertTrue(plan.restart)
+        assertEquals(0L, plan.from)
+        assertFalse(plan.complete)
+        // No total at all is the same: nothing to trust, start again.
+        assertTrue(DownloadResume.of(120, 416, null, null).restart)
     }
 }

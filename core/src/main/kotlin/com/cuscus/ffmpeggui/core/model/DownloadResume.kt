@@ -35,10 +35,16 @@ data class DownloadResume(
                 // Nothing to continue from: an ordinary download.
                 held == 0L -> DownloadResume(from = 0L, total = contentLength?.takeIf { it > 0 }, restart = false)
 
-                // The server continued from where the part ends: write on from there.
+                // The server continued from where the part ends: write on from there. Only if it
+                // really did: a 206 whose range starts anywhere else is not this part continued,
+                // and its bytes must never be joined to the ones on the phone.
                 status == 206 -> {
                     val whole = wholeOf(contentRange)
-                    DownloadResume(from = held, total = whole ?: contentLength?.let { held + it }, restart = false)
+                    if (startOf(contentRange) == held) {
+                        DownloadResume(from = held, total = whole ?: contentLength?.let { held + it }, restart = false)
+                    } else {
+                        DownloadResume(from = 0L, total = whole, restart = true)
+                    }
                 }
 
                 // The part is already the whole file: there is nothing to fetch.
@@ -55,6 +61,10 @@ data class DownloadResume(
                 else -> DownloadResume(from = 0L, total = contentLength?.takeIf { it > 0 }, restart = true)
             }
         }
+
+        /** The first byte a `Content-Range` says it is sending, from `bytes 100-999/1000`, or null. */
+        fun startOf(contentRange: String?): Long? =
+            contentRange?.trim()?.substringAfter("bytes", "")?.trim()?.substringBefore('-')?.trim()?.toLongOrNull()
 
         /** The size of the whole file from `bytes 100-999/1000`, or null when it does not say. */
         fun wholeOf(contentRange: String?): Long? {
