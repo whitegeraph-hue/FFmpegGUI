@@ -1044,6 +1044,13 @@ fun EditorTimeline(
                         when {
                             tap.y >= trackTop && tap.y <= trackTop + trackHeight -> {
                                 val index = clipAt(currentTimeline, currentStarts, timeMs)
+                                // What a tap on the strip landed on, for the CI log: a clip's own
+                                // node says where it is, and this says whether the tap got there.
+                                android.util.Log.i(
+                                    "CI-A11Y",
+                                    "strip tap at ${tap.x},${tap.y} timeMs=$timeMs pxPerMs=$pxPerMs " +
+                                        "trackTop=$trackTop trackHeight=$trackHeight clip=${index?.let { currentTimeline.clips[it].id }}",
+                                )
                                 val clip = index?.let { currentTimeline.clips[it] }
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 currentOnSelect(clip?.id)
