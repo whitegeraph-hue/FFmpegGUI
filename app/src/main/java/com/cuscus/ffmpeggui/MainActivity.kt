@@ -320,8 +320,14 @@ class MainActivity : ComponentActivity() {
                             settingsRepository.update { it.copy(liftMode = com.cuscus.ffmpeggui.settings.LiftMode.COPY) }
                         }
                     }
+                    val eraseInstalls = remember(container.smartFeatures) {
+                        container.smartFeatures.eraseStores.mapValues { (variant, store) ->
+                            com.cuscus.ffmpeggui.speech.ModelInstalls.eraser(this@MainActivity, variant, store)
+                        }
+                    }
                     val magicErase = com.cuscus.ffmpeggui.erase.MagicEraseUi(
                         variant = eraseVariant,
+                        install = eraseInstalls[eraseVariant],
                         ready = mapOf(
                             com.cuscus.ffmpeggui.erase.EraseVariant.FAST to (eraseFast is SpeechModelStore.State.Ready),
                             com.cuscus.ffmpeggui.erase.EraseVariant.PRECISE to (erasePrecise is SpeechModelStore.State.Ready),
@@ -1166,19 +1172,12 @@ class MainActivity : ComponentActivity() {
                                         onNeeded = vm::wantReversedSounds,
                                         onStop = vm::stopReversing,
                                     ),
-                                    // The magic eraser's model for the variant in use, downloaded here.
-                                    eraseInstall = remember(eraseVariant) {
-                                        com.cuscus.ffmpeggui.speech.ModelInstalls.eraser(
-                                            context,
-                                            eraseVariant,
-                                            container.smartFeatures.eraseStores.getValue(eraseVariant),
-                                        )
-                                    },
+                                    eraseInstalls = eraseInstalls,
                                     // The dub's voice model, downloaded here rather than in a browser.
                                     autoDub = com.cuscus.ffmpeggui.dub.AutoDubUi(
                                         install = remember {
                                             com.cuscus.ffmpeggui.speech.ModelInstalls.dub(
-                                                context,
+                                                this@MainActivity,
                                                 container.smartFeatures.dubStore,
                                             )
                                         },

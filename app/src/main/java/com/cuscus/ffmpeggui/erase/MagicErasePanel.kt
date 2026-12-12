@@ -516,6 +516,7 @@ internal fun MagicEraseClipPanel(
     /** A still of the clip to paint on (the editor takes one at the playhead); null while it is not there. */
     frame: Uri?,
     enabled: Boolean,
+    installs: Map<EraseVariant, ModelInstallUi> = emptyMap(),
     /** The mask painted for the clip, or null when it does nothing to it. */
     onChange: (ClipErase?) -> Unit,
 ) {
@@ -567,6 +568,10 @@ internal fun MagicEraseClipPanel(
                 Icon(Icons.Rounded.Brush, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(stringResource(R.string.erase_paint), style = MaterialTheme.typography.labelLargeEmphasized)
+            }
+            val variant = if (erase?.method == WatermarkMethod.AI_BEST) EraseVariant.PRECISE else EraseVariant.FAST
+            if (ui?.ready?.get(variant) != true) installs[variant]?.let {
+                ModelInstallProgress(it, enabled = enabled)
             }
             if (erase != null) {
                 // How it is filled in, once there is something to fill: the same two models

@@ -327,7 +327,7 @@ fun ConfigScreen(
     // The dub in one go: listen, translate, set the voice apart, dub
     autoDub: com.cuscus.ffmpeggui.dub.AutoDubUi = com.cuscus.ffmpeggui.dub.AutoDubUi(),
     /** The magic eraser's model, downloaded from inside the app. */
-    eraseInstall: com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi? = null,
+    eraseInstalls: Map<com.cuscus.ffmpeggui.erase.EraseVariant, com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi> = emptyMap(),
     /** Where the dub is made: the selected clip (with its place on the timeline) or the whole video. */
     onDubScope: (com.cuscus.ffmpeggui.dub.DubScopeChoice, Int?) -> Unit = { _, _ -> },
     // Stream copy
@@ -2138,6 +2138,7 @@ fun ConfigScreen(
                     val moving = scopeEffects.watermark ?: wholeEffects.watermark
                     WatermarkPanel(
                         watermark = scopeEffects.watermark,
+                        installs = eraseInstalls,
                         onChange = { _, change ->
                             onUpdateEffects(scopeClipId) { it.copy(watermark = change(it.watermark)) }
                         },
@@ -2161,7 +2162,7 @@ fun ConfigScreen(
                     com.cuscus.ffmpeggui.erase.MagicEraseClipPanel(
                         erase = clip.effects.clipErase,
                         frame = eraseClipFrame,
-                        install = eraseInstall,
+                        installs = eraseInstalls,
                         enabled = !isManualMode,
                         onChange = { change -> onUpdateEffects(clip.id) { it.copy(clipErase = change) } },
                     )

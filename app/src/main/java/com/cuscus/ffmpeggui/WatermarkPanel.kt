@@ -123,6 +123,7 @@ internal fun WatermarkPanel(
     watermark: Watermark?,
     onChange: WatermarkChange,
     enabled: Boolean,
+    installs: Map<com.cuscus.ffmpeggui.erase.EraseVariant, com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi> = emptyMap(),
 ) {
     val motion = MaterialTheme.motionScheme
     val haptic = LocalHapticFeedback.current
@@ -247,6 +248,16 @@ internal fun WatermarkPanel(
                         onSelect = { method -> onChange(null) { it?.copy(method = method) } },
                         enabled = enabled,
                     )
+                    val variant = if (watermark.method == WatermarkMethod.AI_BEST) {
+                        com.cuscus.ffmpeggui.erase.EraseVariant.PRECISE
+                    } else {
+                        com.cuscus.ffmpeggui.erase.EraseVariant.FAST
+                    }
+                    val ready = com.cuscus.ffmpeggui.erase.LocalMagicErase.current?.ready?.get(variant) == true
+                    if (!ready) installs[variant]?.let {
+                        com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress(it, enabled = enabled && ai)
+                    }
+
                 }
             }
             AnimatedVisibility(
