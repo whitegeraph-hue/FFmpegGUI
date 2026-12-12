@@ -166,6 +166,7 @@ class ExportSmokeTest {
                         var started = 0L
                         var baseline = 0
                         var droppedBaseline = 0
+                        var renderedBaseline = 0
                         val samples = LongArray(count)
                         val ticksNs = LongArray(count)
                         val buffered = IntArray(count)
@@ -181,6 +182,7 @@ class ExportSmokeTest {
                                     if (started == 0L && preview.videoPlayer.playbackState == androidx.media3.common.Player.STATE_READY) {
                                         baseline = frames.get()
                                         droppedBaseline = preview.videoPlayer.videoDecoderCounters?.droppedBufferCount ?: 0
+                                        renderedBaseline = preview.videoPlayer.videoDecoderCounters?.renderedOutputBufferCount ?: 0
                                         started = now
                                         preview.play()
                                     }
@@ -196,9 +198,13 @@ class ExportSmokeTest {
                                         check(started > 0) { "decoder never became ready for $count clips" }
                                         val wall = now - started
                                         val perClipUs = samples.indices.map { i -> if (samples[i] == 0L) 0 else ticksNs[i] / samples[i] / 1000L }
-                                        val rendered = frames.get() - baseline
-                                        val dropped = (preview.videoPlayer.videoDecoderCounters?.droppedBufferCount ?: 0) - droppedBaseline
-                                        android.util.Log.i("CI-A11Y", "PREVIEW clips=$count fps=25 prepareMs=${started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()} decoderInitMs=$decoderInitMs offsetUs=$decodeOffsetUs offsetFrames=$decodeOffsetFrames")
+                                        val scheduled = frames.get() - baseline
+                                        val counters = preview.videoPlayer.videoDecoderCounters
+                                        val rendered = (counters?.renderedOutputBufferCount ?: 0) - renderedBaseline
+                                        val dropped = (counters?.droppedBufferCount ?: 0) - droppedBaseline
+                                        val offsetUs = counters?.totalVideoFrameProcessingOffsetUs ?: decodeOffsetUs
+                                        val offsetFrames = counters?.videoFrameProcessingOffsetCount ?: decodeOffsetFrames
+                                        android.util.Log.i("CI-A11Y", "PREVIEW clips=$count fps=25 prepareMs=${started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$scheduled rendered=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()} decoderInitMs=$decoderInitMs offsetUs=$offsetUs offsetFrames=$offsetFrames")
                                         check(rendered > 0) { "no frames were scheduled on the video surface" }
                                         finish()
                                     } else main.postDelayed(this, 16L)
