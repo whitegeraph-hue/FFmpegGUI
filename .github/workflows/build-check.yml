@@ -44,12 +44,17 @@ jobs:
         run: bash scripts/fetch-ffmpeg-kit-next.sh
 
       - name: Core tests and app build
-<<<<<<< HEAD
-        # pipefail, so a failing build is not hidden by tee's exit code: without it a
-        # red build still marked this step green and only the release step went red.
+        # pipefail, so a failing build is not hidden by tee's exit code, and a
+        # retry, because the plugin repository 404s often enough to kill a run
+        # before it compiles anything.
         run: |
           set -o pipefail
-          ./gradlew :core:test :app:assembleDebug --stacktrace 2>&1 | tee build.log
+          for attempt in 1 2 3; do
+            ./gradlew :core:test :app:assembleDebug --stacktrace 2>&1 | tee build.log && exit 0
+            echo "attempt $attempt failed, trying again"
+            sleep 20
+          done
+          exit 1
 
       # The compiler's own words, as a file: the log itself cannot be read from here.
       - name: Keep the build log when it fails
@@ -78,17 +83,6 @@ jobs:
       # needed as a file to sign.
       - name: Release build
         run: ./gradlew :app:assembleRelease --stacktrace -Dorg.gradle.jvmargs=-Xmx4g
-=======
-        # The plugin repository answers with a 404 often enough that a run died
-        # before compiling anything three times in one night: try again first.
-        run: |
-          for attempt in 1 2 3; do
-            ./gradlew :core:test :app:assembleDebug --stacktrace && exit 0
-            echo "attempt $attempt failed, trying again"
-            sleep 20
-          done
-          exit 1
->>>>>>> origin/watermark-removal
 
       # Kept a few days so a built APK can be fetched after a green run.
       - uses: actions/upload-artifact@v4
