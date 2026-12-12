@@ -166,15 +166,12 @@ class WatermarkAiFillExportTest {
             rendered.copyTo(File(kept, "two-clips-before.mp4"), overwrite = true)
             filledFile.copyTo(File(kept, "two-clips-after.mp4"), overwrite = true)
             Log.i(TAG, "kept both files in ${kept.absolutePath}")
-            // And where the CI pulls from: connected tests uninstall the app afterwards, which
-            // takes its own external folder with it (the screenshots are kept the same way).
-            listOf("numbers.txt", "two-clips-before.mp4", "two-clips-after.mp4").forEach { name ->
-                val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
-                val said = ui.executeShellCommand("mkdir -p /sdcard/ci-shots; cp '${File(kept, name).absolutePath}' '/sdcard/ci-shots/$name'; echo rc=$?; ls -l '/sdcard/ci-shots/$name'").use { pfd ->
-                    java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes().toString(Charsets.UTF_8) }
-                }
-                Log.i(TAG, "kept $name for the pull: ${said.trim()}")
-            }
+            // And where the CI pulls from: the app's own folder is deleted when the test run
+            // uninstalls the app, so both clips and the numbers go into the media store, the
+            // way the test footage goes in. Nothing of the app's is needed to read them back.
+            keepInMediaStore(File(kept, "two-clips-before.mp4"), "two-clips-before.mp4", "video/mp4")
+            keepInMediaStore(File(kept, "two-clips-after.mp4"), "two-clips-after.mp4", "video/mp4")
+            keepInMediaStore(File(kept, "numbers.txt"), "numbers.txt", "text/plain")
         }
 
         // The plan's count is the clip's own frames at the file's rate, and the run filled
@@ -229,6 +226,31 @@ class WatermarkAiFillExportTest {
         val file = store.file(SpeechModel.Role.ENCODER)
         assertNotNull("the eraser's model file is not where the store says", file)
         return file!!
+    }
+
+    /** [file] put where the CI can pull it after the run: the media store, not the app's folder. */
+    private fun keepInMediaStore(file: File, name: String, mime: String) {
+        if (!file.isFile) return
+        val collection = if (mime.startsWith("video")) {
+            android.provider.MediaStore.Video.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        } else {
+            android.provider.MediaStore.Downloads.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        }
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(
+                android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                if (mime.startsWith("video")) "Movies/FFmpegGUI-CI" else "Download/FFmpegGUI-CI",
+            )
+        }
+        val uri = context.contentResolver.insert(collection, values)
+        if (uri == null) {
+            Log.w(TAG, "could not put $name in the media store")
+            return
+        }
+        context.contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+        Log.i(TAG, "kept $name in the media store: $uri (${file.length()} bytes)")
     }
 
     /** How much of [region] is white in the frame of [file] at [atMs], 0..1. */
