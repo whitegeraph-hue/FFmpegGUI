@@ -134,6 +134,13 @@ object Ui {
         return out
     }
 
+    fun previewClockMs(): Long? {
+        val clock = Regex("(?<![0-9])([0-9]{2}):([0-9]{2})\\.([0-9])(?![0-9])")
+        return all().flatMap { node -> clock.findAll(node.text?.toString().orEmpty()).toList() }
+            .map { match -> (match.groupValues[1].toLong() * 60L + match.groupValues[2].toLong()) * 1000L + match.groupValues[3].toLong() * 100L }
+            .firstOrNull { it < 8000L }
+    }
+
     fun waitFor(text: String, timeoutMs: Long): Boolean {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {
@@ -160,6 +167,14 @@ object Ui {
             java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
         }
         return true
+    }
+
+    /** One swipe across the tool row, for a test that needs to walk it a known distance. */
+    fun swipeRow(from: String, to: String) {
+        ui.executeShellCommand("input swipe $from $to 250").use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        }
+        Thread.sleep(450)
     }
 
     /** The system back gesture, as a person does it: closes a panel. */

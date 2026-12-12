@@ -1,7 +1,5 @@
 package com.cuscus.ffmpeggui.media
 
-import com.cuscus.ffmpeggui.core.audio.AudioExecutionSafety
-
 import android.content.Context
 import android.net.Uri
 import com.arthenica.ffmpegkit.FFmpegKit
@@ -26,11 +24,17 @@ class FfmpegKitExecutor : FfmpegExecutor {
 
     override suspend fun execute(command: FfmpegCommand, onLog: (String) -> Unit): ExecutionResult =
         suspendCancellableCoroutine { continuation ->
+            // The audio the bundled runtime carries is checked before a session is started:
+            // a command that needs a filter or a codec this build cannot provide fails here,
+            // with its reason, instead of inside FFmpeg's own log.
             AudioExecutionSafety.commandIssue(command, com.cuscus.ffmpeggui.core.command.AudioRuntime.ANDROID_BUNDLED_6_1_6)?.let { issue ->
                 onLog(issue)
                 continuation.resume(ExecutionResult.Failed(AudioExecutionSafety.RETURN_CODE))
                 return@suspendCancellableCoroutine
             }
+            val lock = Any()
+            var delivered = 0
+            var sealed = false
             val session = FFmpegKit.executeWithArgumentsAsync(
                 command.arguments.toTypedArray(),
                 { finished ->
@@ -41,9 +45,24 @@ class FfmpegKitExecutor : FfmpegExecutor {
                         ReturnCode.isCancel(returnCode) -> ExecutionResult.Cancelled
                         else -> ExecutionResult.Failed(returnCode?.value ?: UNKNOWN_RETURN_CODE)
                     }
-                    if (continuation.isActive) continuation.resume(result)
+                    if (continuation.isActive) {
+                        // Native FFmpeg may finish while its last log fragments are still in transit.
+                        // Session logs are recorded before their live callback. Freeze delivery under
+                        // one lock and replay only the tail that has not reached the caller yet.
+                        val all = finished.getAllLogs()
+                        synchronized(lock) {
+                            sealed = true
+                            all.drop(delivered).forEach { log -> onLog(log.message) }
+                        }
+                        continuation.resume(result)
+                    }
                 },
-                { log -> onLog(log.message) },
+                { log -> synchronized(lock) {
+                    if (!sealed && continuation.isActive) {
+                        onLog(log.message)
+                        delivered++
+                    }
+                } },
                 null,
             )
             continuation.invokeOnCancellation { FFmpegKit.cancel(session.getSessionId()) }

@@ -294,12 +294,15 @@ class TranslationModelStore(context: Context) {
         null
     } ?: uri.lastPathSegment?.substringAfterLast('/')
 
-    private fun size(uri: Uri): Long? = try {
-        appContext.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
-            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0).takeIf { it > 0 } else null
+    private fun size(uri: Uri): Long? {
+        if (uri.scheme == "file") return uri.path?.let { File(it).length().takeIf { bytes -> bytes > 0 } }
+        return try {
+            appContext.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0).takeIf { it > 0 } else null
+            }
+        } catch (e: Exception) {
+            null
         }
-    } catch (e: Exception) {
-        null
     }
 
     private fun isNoSpace(e: Throwable): Boolean =

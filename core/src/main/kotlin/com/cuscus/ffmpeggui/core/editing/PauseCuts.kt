@@ -31,9 +31,14 @@ object SilenceDetect {
     }
 
     /** The command that reports the silences of [input] on its log (no output file). */
-    fun command(input: String, noiseDb: Int = DEFAULT_NOISE_DB, minSeconds: Double = DEFAULT_MIN_SECONDS) = FfmpegCommand(
-        listOf(
-            "-hide_banner", "-nostats", "-i", input,
+    fun command(
+        input: String,
+        noiseDb: Int = DEFAULT_NOISE_DB,
+        minSeconds: Double = DEFAULT_MIN_SECONDS,
+        window: AnalysisWindow? = null,
+    ) = FfmpegCommand(
+        listOf("-hide_banner", "-nostats") + window.readArgs() + listOf(
+            "-i", input,
             "-vn", "-af", "silencedetect=noise=${noiseDb}dB:d=$minSeconds",
             "-f", "null", "-",
         ),

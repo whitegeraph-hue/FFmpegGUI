@@ -230,7 +230,9 @@ internal class StemMixProcessor(private val levels: () -> Pair<Float, Float>) : 
  * from the key frame before the clip's start) on the same decoder.
  */
 @OptIn(UnstableApi::class)
-internal fun processingPlayer(context: Context, vararg processors: AudioProcessor, prewarm: Boolean = false, tap: SpectrumTap? = null): ExoPlayer {
+internal fun processingPlayer(context: Context, vararg processors: AudioProcessor, prewarm: Boolean = false, tap: SpectrumTap? = null,
+    shortClipPcmCapMs: (() -> Long?)? = null,
+): ExoPlayer {
     // A debug build may take Media3's own speed change instead, to compare (see DebugBench).
     val trial = DebugBench.trialFor(context)
     val renderers = object : DefaultRenderersFactory(context) {
@@ -248,6 +250,22 @@ internal fun processingPlayer(context: Context, vararg processors: AudioProcesso
             // seconds at normal speed). Made shorter, a 4x preview still ran dry: a change of the
             // sound effects is heard that much later instead.
             .setEnableAudioOutputPlaybackParameters(trial != SoundTrial.SONIC)
+            .apply {
+                if (shortClipPcmCapMs != null) setAudioTrackBufferSizeProvider { minimum, encoding, mode, frameSize, rate, bitrate, speed ->
+                    val normal = DefaultAudioSink.AudioTrackBufferSizeProvider.DEFAULT.getBufferSizeInBytes(
+                        minimum, encoding, mode, frameSize, rate, bitrate, speed,
+                    )
+                    // A hardware-speed buffer sized for several seconds can leave a short item
+                    // below AudioTrack's start threshold, holding Media3 at zero. Leave ordinary
+                    // footage alone and preserve as much space as the shortest item can fill,
+                    // leaving a margin before its end. Never size below the device minimum.
+                    val capMs = shortClipPcmCapMs()
+                    if (capMs != null && mode == DefaultAudioSink.OUTPUT_MODE_PCM) {
+                        val cap = ((rate.toLong() * capMs / 1000L) * frameSize).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                        normal.coerceAtMost(cap.coerceAtLeast(minimum))
+                    } else normal
+                }
+            }
             .setAudioProcessors(arrayOf(*processors))
             .build())
 

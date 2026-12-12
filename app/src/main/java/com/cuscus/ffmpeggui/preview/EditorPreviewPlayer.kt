@@ -163,7 +163,7 @@ data class PreviewSnapshot(
  * All methods must be called from the main thread.
  */
 @OptIn(UnstableApi::class)
-class EditorPreviewPlayer(context: Context) {
+class EditorPreviewPlayer(context: Context, prewarmVideo: Boolean = true) {
 
     /** The effects on the final sound, heard on every player, and its level. */
     val liveAudio = LiveAudio()
@@ -174,11 +174,21 @@ class EditorPreviewPlayer(context: Context) {
     private val reverseTap = liveAudio.spectrum.tap()
     private val copyTap = liveAudio.spectrum.tap()
 
+    /**
+     * The longest PCM buffer a short clip can fill, in milliseconds, or null when every clip
+     * is long enough for the ordinary one (see processingPlayer). Set with each new sequence.
+     */
+    @Volatile private var shortClipPcmCapMs: Long? = null
+
+    /** What the preview was asked to do (a seek, a speed), for the on-device benchmark's log. */
+    internal var onPreviewCommand: ((kind: String, arguments: String) -> Unit)? = null
+
     val videoPlayer: ExoPlayer = processingPlayer(
         context,
         AudioEffectsProcessor({ liveAudio.stages }, liveAudio.meter, videoTap),
-        prewarm = true,
+        prewarm = prewarmVideo,
         tap = videoTap,
+        shortClipPcmCapMs = { shortClipPcmCapMs },
     ).apply {
         // It does not repeat on its own: the output clock starts the video over (see drive).
         // On repeat, the prewarmed second decoder got the first clip ready as the "next" one
@@ -509,6 +519,12 @@ class EditorPreviewPlayer(context: Context) {
         val previousOutputMs = if (clips.isEmpty()) startOutputMs else currentOutputMs()
         startOutputMs = 0L
 
+        // A hardware-speed buffer sized for several seconds can leave a short item below
+        // AudioTrack's start threshold, which holds the player at zero for good. Leave
+        // ordinary footage alone and keep as much buffer as the shortest item can fill.
+        shortClipPcmCapMs = newClips.asSequence().filterNot { it.isStill }.map { it.expectedLengthMs }
+            .filter { it in 1L..SHORT_AUDIO_CLIP_MS }.minOrNull()
+            ?.let { (it - BUFFER_END_MARGIN_MS).coerceIn(0L, MAX_SHORT_CLIP_BUFFER_MS) }
         clips = newClips
         if (diagnosing) DebugBench.testUri = newClips.firstOrNull()?.uri
         lengths = newClips.map { it.expectedLengthMs }.toMutableList()
@@ -776,6 +792,7 @@ class EditorPreviewPlayer(context: Context) {
     }
 
     fun release() {
+        onPreviewCommand = null
         endScrub()
         onVideoSize = null
         onInterrupted = null
@@ -1165,6 +1182,7 @@ class EditorPreviewPlayer(context: Context) {
 
     private fun seekToMedia(mediaMs: Long) {
         if (clips.isEmpty()) return
+        onPreviewCommand?.invoke("seekTo", "mediaMs=$mediaMs")
         // One way to the engine: the session puts it where the timeline says.
         session.seekToMedia(mediaMs)
         val point = timeline.locate(mediaMs)
@@ -1216,6 +1234,10 @@ class EditorPreviewPlayer(context: Context) {
     }
 
     private companion object {
+        /** A clip shorter than this gets its PCM buffer sized from its own length. */
+        const val SHORT_AUDIO_CLIP_MS = 3000L
+        const val BUFFER_END_MARGIN_MS = 250L
+        const val MAX_SHORT_CLIP_BUFFER_MS = 1750L
         const val TAG = "PreviewPlayer"
 
         /** How many times in a row a failed player is prepared again (see recover). */

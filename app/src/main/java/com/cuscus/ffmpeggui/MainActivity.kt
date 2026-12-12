@@ -299,7 +299,33 @@ class MainActivity : ComponentActivity() {
                     val cutoutModel by container.smartFeatures.cutoutState.collectAsState()
                     val cutout by vm.cutout.collectAsState()
                     val refineModel by container.smartFeatures.refineState.collectAsState()
+                    val modelContext = this@MainActivity
+                    val smartModels = container.smartFeatures
+                    val modelCardsScope = rememberCoroutineScope()
+                    val translationInstalls = remember(smartModels, modelCardsScope) {
+                        com.cuscus.ffmpeggui.translate.TranslationInstallCards(modelContext,
+                            smartModels.translationStore, modelCardsScope)
+                    }
+                    val cutoutInstallVariant by smartModels.cutoutVariant.collectAsState()
+                    val speechInstall = remember(smartModels) {
+                        val model = com.cuscus.ffmpeggui.speech.SpeechModel.PARAKEET
+                        com.cuscus.ffmpeggui.speech.ModelInstalls.files(modelContext,
+                            modelContext.getString(R.string.work_model_speech_title, model.name), model, smartModels.store)
+                    }
+                    val refineInstall = remember(smartModels) {
+                        val model = com.cuscus.ffmpeggui.cutout.RefineModel.FILES
+                        com.cuscus.ffmpeggui.speech.ModelInstalls.files(modelContext,
+                            modelContext.getString(R.string.refine_model_title, model.name), model, smartModels.refineStore)
+                    }
+                    val cutoutInstalls = remember(smartModels) {
+                        smartModels.cutoutStores.mapValues { (variant, store) ->
+                            com.cuscus.ffmpeggui.speech.ModelInstalls.cutout(modelContext,
+                                com.cuscus.ffmpeggui.cutout.CutoutModel.of(variant), store)
+                        }
+                    }
                     val subjectCut = SubjectCut(
+                        install = cutoutInstalls[cutoutInstallVariant],
+                        refineInstall = refineInstall,
                         ready = cutoutModel is SpeechModelStore.State.Ready,
                         refine = container.smartFeatures.refineEngine.takeIf { refineModel is SpeechModelStore.State.Ready },
                         status = cutout,
@@ -321,8 +347,14 @@ class MainActivity : ComponentActivity() {
                             settingsRepository.update { it.copy(liftMode = com.cuscus.ffmpeggui.settings.LiftMode.COPY) }
                         }
                     }
+                    val eraseInstalls = remember(container.smartFeatures) {
+                        container.smartFeatures.eraseStores.mapValues { (variant, store) ->
+                            com.cuscus.ffmpeggui.speech.ModelInstalls.eraser(this@MainActivity, variant, store)
+                        }
+                    }
                     val magicErase = com.cuscus.ffmpeggui.erase.MagicEraseUi(
                         variant = eraseVariant,
+                        install = eraseInstalls[eraseVariant],
                         ready = mapOf(
                             com.cuscus.ffmpeggui.erase.EraseVariant.FAST to (eraseFast is SpeechModelStore.State.Ready),
                             com.cuscus.ffmpeggui.erase.EraseVariant.PRECISE to (erasePrecise is SpeechModelStore.State.Ready),
@@ -361,11 +393,25 @@ class MainActivity : ComponentActivity() {
                     val snapToBeats by vm.snapToBeats.collectAsState()
                     val followCropStatus by vm.followCropStatus.collectAsState()
                     val followCropSamples by vm.followCropSamples.collectAsState()
+                    val voiceInstallBuild by smartModels.banditBuild.collectAsState()
+                    val voiceInstalls = remember(smartModels) {
+                        smartModels.voiceStores.mapValues { (build, store) ->
+                            val model = com.cuscus.ffmpeggui.voice.StemModels.scene(build)
+                            com.cuscus.ffmpeggui.speech.ModelInstalls.files(modelContext,
+                                modelContext.getString(R.string.work_model_voice_title, model.name), model, store)
+                        }
+                    }
                     val voiceEditing = VoiceEditing(
+                        install = voiceInstalls[voiceInstallBuild],
                         modelReady = voiceModel is SpeechModelStore.State.Ready,
                         status = voiceStatus,
                         stems = voiceStems,
                         instrumentsReady = instrumentsModel is SpeechModelStore.State.Ready,
+                        instrumentsInstall = remember(smartModels) {
+                            val model = com.cuscus.ffmpeggui.voice.StemModels.INSTRUMENTS
+                            com.cuscus.ffmpeggui.speech.ModelInstalls.files(modelContext,
+                                modelContext.getString(R.string.work_model_voice_title, model.name), model, smartModels.instrumentsStore)
+                        },
                         tracks = stemTracks,
                         onPlaceTracks = vm::placeStemTracks,
                         soundOnly = remember(s.sources) { s.sources.filter { it.info?.isVideo == false }.map { it.id }.toSet() },
@@ -391,16 +437,16 @@ class MainActivity : ComponentActivity() {
                         followCropSet = s.followCrop != null,
                         followCropSamples = followCropSamples?.map { it.asImageBitmap() },
                         followCropNotMainOnly = !s.playsOnlyMainFile(),
-                        onFindPauseCuts = { vm.findPauseCuts() },
+                        onFindPauseCuts = { clipId -> vm.findPauseCuts(clipId = clipId) },
                         onTogglePauseCut = vm::togglePauseCut,
                         onApplyPauseCuts = vm::applyPauseCuts,
                         onDismissPauseCuts = vm::dismissPauseCuts,
-                        onListen = { vm.generateSubtitles() },
-                        onFindSceneSplits = { vm.findSceneSplits() },
+                        onListen = vm::listenForPauseCuts,
+                        onFindSceneSplits = { clipId -> vm.findSceneSplits(clipId = clipId) },
                         onToggleSceneSplit = vm::toggleSceneSplit,
                         onApplySceneSplits = vm::applySceneSplits,
                         onDismissSceneSplits = vm::dismissSceneSplits,
-                        onFindBeats = vm::findBeats,
+                        onFindBeats = { clipId -> vm.findBeats(clipId = clipId) },
                         onToggleBeat = vm::toggleBeat,
                         onSnapToBeats = vm::setSnapToBeats,
                         onApplyBeatCuts = vm::applyBeatCuts,
@@ -1107,6 +1153,7 @@ class MainActivity : ComponentActivity() {
                                     // The picture editor's own picture on its canvas is not a picture laid over the video.
                                     imageOverlays = s.imageOverlays.filter { !it.isPhoto },
                                     subtitles = SubtitleEditing(
+                                        install = speechInstall,
                                         fileUri = s.subtitleUri,
                                         fileName = s.subtitleName,
                                         fileCues = subtitleCues,
@@ -1124,7 +1171,7 @@ class MainActivity : ComponentActivity() {
                                         editableSourceIds = s.timeline.clips.map {it.sourceId}.toSet(),
                                         sourceNames = s.sources.associate { it.id to it.fileName } + s.audioClips.associate { soundWordsKey(it.uri) to it.name },
                                         onSetFile = vm::setSubtitle,
-                                        onGenerate = vm::generateSubtitles,
+                                        onGenerate = { again -> vm.generateSubtitles(again) },
                                         onStop = vm::stopSpeech,
                                         onDismissProblem = vm::dismissSpeechProblem,
                                         onStyle = vm::updateSubtitleStyle,
@@ -1169,7 +1216,15 @@ class MainActivity : ComponentActivity() {
                                         onNeeded = vm::wantReversedSounds,
                                         onStop = vm::stopReversing,
                                     ),
+                                    eraseInstalls = eraseInstalls,
+                                    // The dub's voice model, downloaded here rather than in a browser.
                                     autoDub = com.cuscus.ffmpeggui.dub.AutoDubUi(
+                                        install = remember {
+                                            com.cuscus.ffmpeggui.speech.ModelInstalls.dub(
+                                                this@MainActivity,
+                                                container.smartFeatures.dubStore,
+                                            )
+                                        },
                                         speakers = dubSpeakers,
                                         status = autoDubStatus,
                                         hasSubtitles = remember(s.subtitleUri, s.spokenWords, s.playingClips) { vm.autoDubHasSubtitles() },
@@ -1398,6 +1453,7 @@ class MainActivity : ComponentActivity() {
                                         onDelete = smart::deleteModel,
                                         onUnload = smart.engine::unload,
                                         translation = TranslationFeatureUi(
+                                            installs = translationInstalls,
                                             models = translationModels,
                                             importing = translationImport,
                                             loaded = translatorLoaded,

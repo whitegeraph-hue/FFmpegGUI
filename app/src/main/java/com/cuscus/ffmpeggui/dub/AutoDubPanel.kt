@@ -78,6 +78,8 @@ import com.cuscus.ffmpeggui.conversion.AutoDubStatus
 import com.cuscus.ffmpeggui.conversion.AutoDubStep
 import com.cuscus.ffmpeggui.core.dub.DubLanguage
 import com.cuscus.ffmpeggui.ui.expressive.ConnectedChoiceGroup
+import com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress
+import com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi
 import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
 import com.cuscus.ffmpeggui.ui.expressive.PanelHint
 import java.util.Locale
@@ -90,12 +92,7 @@ data class AutoDubUi(
     /** Every voice to dub with (see DubSpeaker.all). */
     val speakers: List<DubSpeaker> = emptyList(),
     val status: AutoDubStatus = AutoDubStatus.Idle,
-    /** Which part of the video it is made for: the clip he selected, or the whole video. */
-    val scope: DubScopeChoice = DubScopeChoice.WHOLE,
-    /** The selected clip in words he would use ("0:03 to 0:11"), or null when none is selected. */
-    val clipLabel: String? = null,
-    /** A change of where it applies, from the two choices in the panel. */
-    val onScope: (DubScopeChoice) -> Unit = {},
+
     /** The video already has subtitles (a file, or every file listened to). */
     val hasSubtitles: Boolean = false,
     /** The language of those subtitles (two letters), worked out away from the main thread. */
@@ -116,6 +113,11 @@ data class AutoDubUi(
     val onStop: () -> Unit = {},
     val onDismiss: () -> Unit = {},
     val onOpenModels: () -> Unit = {},
+    /**
+     * The voice model coming down from inside the app, with its bytes counted;
+     * null when the panel is to send him to Smart features instead.
+     */
+    val install: ModelInstallUi? = null,
 )
 
 /** What becomes of the video's own voice. */
@@ -169,10 +171,16 @@ fun AutoDubSectionContent(ui: AutoDubUi) {
 
         if (ui.speakers.isEmpty()) {
             PanelHint(stringResource(R.string.autodub_no_voice))
-            FilledTonalButton(onClick = ui.onOpenModels, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.autodub_open_models))
+            val install = ui.install
+            if (install != null) {
+                // The voice comes down here, with the bytes counted, rather than in a browser.
+                ModelInstallProgress(install)
+            } else {
+                FilledTonalButton(onClick = ui.onOpenModels, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.autodub_open_models))
+                }
             }
             return@Column
         }
@@ -259,38 +267,9 @@ fun AutoDubSectionContent(ui: AutoDubUi) {
             exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
         ) {
             DubGroup {
-                // Where it applies comes first, before the language: a dub for one clip is
-                // a different job from a dub for the whole video, and he should see which
-                // one he is about to start.
                 DubBlock(
                     index = 0,
-                    count = 5,
-                    title = stringResource(R.string.watermark_scope_title),
-                    icon = Icons.Rounded.Movie,
-                    color = scheme.surfaceContainerHigh,
-                ) {
-                    ConnectedChoiceGroup(
-                        options = listOf(DubScopeChoice.CLIP, DubScopeChoice.WHOLE),
-                        selected = ui.scope,
-                        label = {
-                            stringResource(
-                                if (it == DubScopeChoice.CLIP) R.string.watermark_scope_clip else R.string.watermark_scope_whole,
-                            )
-                        },
-                        onSelect = ui.onScope,
-                    )
-                    // The clip it is on, in the words he reads on the timeline.
-                    if (ui.scope == DubScopeChoice.CLIP && ui.clipLabel != null) {
-                        PanelHint(stringResource(R.string.dub_scope_clip, ui.clipLabel))
-                    } else if (ui.scope == DubScopeChoice.CLIP) {
-                        PanelHint(stringResource(R.string.dub_scope_pick_clip))
-                    } else {
-                        PanelHint(stringResource(R.string.watermark_scope_whole_note))
-                    }
-                }
-                DubBlock(
-                    index = 1,
-                    count = 5,
+                    count = 4,
                     title = stringResource(R.string.autodub_into),
                     icon = Icons.Rounded.Translate,
                     color = scheme.surfaceContainerHigh,
@@ -311,7 +290,7 @@ fun AutoDubSectionContent(ui: AutoDubUi) {
                 }
                 DubBlock(
                     index = 2,
-                    count = 5,
+                    count = 4,
                     title = stringResource(R.string.dub_voice),
                     icon = Icons.Rounded.RecordVoiceOver,
                     color = scheme.surfaceContainerHigh,
@@ -321,7 +300,7 @@ fun AutoDubSectionContent(ui: AutoDubUi) {
                 }
                 DubBlock(
                     index = 3,
-                    count = 5,
+                    count = 4,
                     title = stringResource(R.string.dub_original),
                     icon = Icons.AutoMirrored.Rounded.VolumeDown,
                     color = scheme.surfaceContainerHigh,
@@ -335,7 +314,7 @@ fun AutoDubSectionContent(ui: AutoDubUi) {
                 }
                 DubBlock(
                     index = 4,
-                    count = 5,
+                    count = 4,
                     title = stringResource(R.string.autodub_plan),
                     icon = Icons.Rounded.Checklist,
                     color = scheme.surfaceContainerHigh,
@@ -394,8 +373,7 @@ fun AutoDubSectionContent(ui: AutoDubUi) {
                 },
                 // A dub for one clip with no clip selected would dub the whole video and call
                 // itself a clip's: it does not start until there is a clip to make it for.
-                enabled = voice != null && target != null && !missing &&
-                    (ui.scope == DubScopeChoice.WHOLE || ui.clipLabel != null),
+                enabled = voice != null && target != null && !missing,
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.fillMaxWidth().height(64.dp),
             ) {

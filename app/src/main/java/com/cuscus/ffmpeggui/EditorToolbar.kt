@@ -15,6 +15,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +45,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -122,7 +124,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /*
@@ -319,12 +320,21 @@ fun EditorToolbar(
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
 ) {
+    val rowState = rememberLazyListState()
+    val indexOffset = (if (onBack != null) 1 else 0) + (if (leading != null) 1 else 0) +
+        (if (onBack != null || leading != null) 1 else 0)
+    fun labelFits(index: Int): Boolean {
+        val layout = rowState.layoutInfo
+        val rowItem = layout.visibleItemsInfo.firstOrNull { it.index == index } ?: return true
+        return rowItem.offset >= layout.viewportStartOffset && rowItem.offset + rowItem.size <= layout.viewportEndOffset
+    }
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().height(TOOLBAR_HEIGHT),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LazyRow(
+                state = rowState,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(horizontal = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -337,6 +347,7 @@ fun EditorToolbar(
                             icon = Icons.Rounded.KeyboardDoubleArrowLeft,
                             enabled = true,
                             highlighted = true,
+                            showLabel = { labelFits(0) },
                             onClick = onBack,
                         )
                     }
@@ -352,13 +363,14 @@ fun EditorToolbar(
                         )
                     }
                 }
-                items(items) { item ->
+                itemsIndexed(items) { index, item ->
                     ToolButton(
                         labelRes = item.labelRes,
                         icon = item.icon,
                         enabled = item.enabled,
                         highlighted = false,
                         family = item.family,
+                        showLabel = { labelFits(index + indexOffset) },
                         onClick = item.onClick,
                     )
                 }
@@ -375,6 +387,7 @@ private fun ToolButton(
     highlighted: Boolean,
     onClick: () -> Unit,
     family: ToolFamily = ToolFamily.PICTURE,
+    showLabel: () -> Boolean = { true },
 ) {
     val haptic = LocalHapticFeedback.current
     val tones = tonesOf(family)
@@ -394,7 +407,7 @@ private fun ToolButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
-            .width(68.dp)
+            .widthIn(min = 68.dp)
             .fillMaxHeight()
             .clickable(
                 interactionSource = interaction,
@@ -436,7 +449,11 @@ private fun ToolButton(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 6.dp).graphicsLayer {
+                // A partly visible tile hints at more tools without showing half a word.
+                alpha = if (showLabel()) 1f else 0f
+            },
         )
     }
 }
@@ -451,6 +468,9 @@ fun ToolPanel(
     title: String,
     /** The scope at a glance, or null for a tool that says it in its own words. */
     scope: String? = null,
+    /** The clip picker belongs to the header, on its own line below the full title. */
+    scopePicker: (@Composable () -> Unit)? = null,
+    onHeaderHeight: ((Int) -> Unit)? = null,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
@@ -471,61 +491,55 @@ fun ToolPanel(
             .clip(if (rounded) RoundedCornerShape(28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(PANEL_HEADER_HEIGHT)
-                .padding(start = 16.dp, end = 8.dp),
-        ) {
-            if (icon != null) {
-                MorphingContainer(
-                    from = MaterialShapes.Circle,
-                    to = MaterialShapes.Cookie9Sided,
-                    morphed = opened,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+        Column(modifier = Modifier.fillMaxWidth().onSizeChanged { onHeaderHeight?.invoke(it.height) }) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = PANEL_HEADER_HEIGHT)
+                    .padding(start = 16.dp, end = 8.dp),
+            ) {
+                if (icon != null) {
+                    MorphingContainer(
+                        from = MaterialShapes.Circle,
+                        to = MaterialShapes.Cookie9Sided,
+                        morphed = opened,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-            }
-            // Title and scope chip share the free space; the title gives way first.
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f).padding(vertical = 6.dp),
                 )
-                // A tool that says where it applies in its own card needs no chip here:
-                // two statements of the same fact would drift apart.
-                if (scope != null) {
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .padding(horizontal = 10.dp, vertical = 3.dp),
-                    ) {
-                        Text(
-                            text = scope,
-                            style = MaterialTheme.typography.labelMediumEmphasized,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                Spacer(modifier = Modifier.width(8.dp))
+                FilledIconButton(onClick = onDone) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = stringResource(R.string.panel_done),
+                    )
                 }
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            FilledIconButton(onClick = onDone) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = stringResource(R.string.panel_done),
-                )
+            if (scopePicker != null) {
+                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    scopePicker()
+                }
+            } else if (scope != null) {
+                Box(modifier = Modifier.padding(start = 16.dp, bottom = 4.dp)) {
+                    Box(modifier = Modifier.heightIn(min = 36.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(scope, style = MaterialTheme.typography.labelMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                .padding(horizontal = 10.dp, vertical = 3.dp))
+                    }
+                }
             }
         }
         // On a wide screen the content keeps a readable width, in the middle.

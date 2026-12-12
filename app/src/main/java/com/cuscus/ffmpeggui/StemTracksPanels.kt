@@ -249,7 +249,10 @@ internal fun StemTracksCard(voice: VoiceEditing, clipId: String?, sourceIds: Set
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 PanelHint(stringResource(R.string.stems_needs_instruments))
-                Button(
+                val install = voice.instrumentsInstall
+                if (install != null) {
+                    com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress(install)
+                } else Button(
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
                         voice.onOpenSmartFeatures()

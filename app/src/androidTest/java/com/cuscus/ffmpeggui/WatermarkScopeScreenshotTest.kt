@@ -84,8 +84,20 @@ class WatermarkScopeScreenshotTest {
                 // The tool: the scope card is the first thing in it, before a box exists,
                 // because where it applies is the first thing to settle. With a clip selected
                 // the editor starts on that clip.
-                assertTrue("watermark tool not clickable", Ui.clickScrolling("Remove watermark"))
-                assertTrue("scope control missing", Ui.waitFor("Where it applies", 20_000))
+                // The clip's own row holds more tools than fit on the screen and the watermark
+                // sits near its end, so the row is walked one way, checking as it goes, rather
+                // than left to clickScrolling, which alternates and so never gets past the
+                // first screen.
+                var found = Ui.click("Watermark")
+                repeat(6) {
+                    if (!found) {
+                        Ui.swipeRow("1000 2175", "200 2175")
+                        found = Ui.click("Watermark")
+                    }
+                }
+                assertTrue("the watermark tool never came into the clip's own row", found)
+                // The picker beside the title is the scope control now: "Whole video" is its first chip.
+                assertTrue("scope control missing", Ui.waitFor("Whole video", 20_000))
                 shot("watermark-scope-clip-selected")
                 // A box has to exist before either scope means anything.
                 assertTrue("could not put a box on the video", Ui.click("Put a box over the logo"))
@@ -93,7 +105,8 @@ class WatermarkScopeScreenshotTest {
                 assertTrue("could not switch to the whole video", Ui.click("Whole video"))
                 Thread.sleep(1_200)
                 shot("watermark-scope-whole-video")
-                assertTrue("could not switch to this clip", Ui.click("This clip"))
+                // The picker names the clip itself now: "Clip 1" is the chip for the one clip here.
+                assertTrue("could not switch to this clip", Ui.click("Clip 1"))
                 Thread.sleep(1_600)
                 shot("watermark-scope-one-clip")
             } catch (e: Throwable) {

@@ -1,8 +1,11 @@
 package com.cuscus.ffmpeggui
 
 import android.graphics.Bitmap
+import androidx.compose.material.icons.rounded.BrandingWatermark
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -78,6 +81,176 @@ class SmartPanelsScreenshotTest {
         rule.onNodeWithText("Lines").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("world").fetchSemanticsNodes().isNotEmpty() }
         return seeks
+    }
+
+    @Test
+    fun resumeCardRecoversThirtyDayPartialAndKeepsFolderLockedThroughStop() {
+        val folder = File(context.filesDir, "model-download/ci-resume-${System.nanoTime()}").apply { mkdirs() }
+        val held = File(folder, "fixture.bin").apply {
+            writeBytes(ByteArray(32768) { 1 })
+            check(setLastModified(System.currentTimeMillis() - 31L * 86400L * 1000L))
+        }
+        val stopCalls = java.util.concurrent.atomic.AtomicInteger()
+        val fetchCalls = java.util.concurrent.atomic.AtomicInteger()
+        val releaseFetch = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val store = kotlinx.coroutines.flow.MutableStateFlow<com.cuscus.ffmpeggui.speech.SpeechModelStore.State>(
+            com.cuscus.ffmpeggui.speech.SpeechModelStore.State.Missing,
+        )
+        val installer = com.cuscus.ffmpeggui.speech.ModelInstaller(context, folder) { _, target, status, progress ->
+            fetchCalls.incrementAndGet()
+            assertEquals(32768L, target.length())
+            status(target.length(), false)
+            progress(target.length(), 65536L)
+            releaseFetch.await()
+        }
+        val rival = com.cuscus.ffmpeggui.speech.ModelInstaller(context, folder) { _, _, _, _ ->
+            error("another card began writing the same folder")
+        }
+        fun start(target: com.cuscus.ffmpeggui.speech.ModelInstaller) {
+            target.start(listOf(held.name to "unused"), com.cuscus.ffmpeggui.speech.ModelInstaller.Shape.FILES,
+                folder, 65536L, store, stopStore = { stopCalls.incrementAndGet() },
+                install = { error("an incomplete fixture must not be handed to the store") })
+        }
+        val ui = com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi(
+            title = "Model download fixture", sizeText = "64 KB", state = installer.state,
+            onStart = { start(installer) }, onCancel = installer::stop,
+            partBytes = installer.partBytes, note = installer.note, onDeletePart = installer::discardParts,
+        )
+        try {
+            rule.setContent { com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress(ui) }
+            rule.onNodeWithText("saved for the next download", substring = true).assertExists()
+            rule.onNodeWithText("Delete").assertExists()
+            assertEquals(1, rule.onAllNodesWithText("Download now (64 KB)").fetchSemanticsNodes().size)
+            shot("model-resume-saved-31-days")
+            start(installer)
+            rule.waitUntil(5_000) { installer.note.value?.startsWith("Resuming from") == true }
+            rival.discardParts()
+            start(rival)
+            assertTrue(!rival.running)
+            assertEquals(32768L, held.length())
+            rule.onNodeWithText("Resuming from", substring = true).assertExists()
+            shot("model-resume-in-progress")
+            installer.stop()
+            rule.waitUntil(5_000) { !installer.running }
+            assertEquals(1, fetchCalls.get())
+            assertEquals(0, stopCalls.get())
+            rule.onNodeWithText("Delete").performClick()
+            assertTrue(!held.exists())
+        } finally {
+            installer.stop()
+            releaseFetch.complete(Unit)
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun resumeCardShowsRestartWhenServerRefusesRange() {
+        val folder = File(context.filesDir, "model-download/ci-restart-${System.nanoTime()}").apply { mkdirs() }
+        val name = "fixture.bin"
+        File(folder, name).writeBytes(ByteArray(32768))
+        val releaseFetch = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val installer = com.cuscus.ffmpeggui.speech.ModelInstaller(context, folder) { _, target, status, progress ->
+            status(target.length(), true)
+            progress(0, 65536L)
+            releaseFetch.await()
+        }
+        val store = kotlinx.coroutines.flow.MutableStateFlow<com.cuscus.ffmpeggui.speech.SpeechModelStore.State>(
+            com.cuscus.ffmpeggui.speech.SpeechModelStore.State.Missing,
+        )
+        try {
+            rule.setContent {
+                com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress(
+                    com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi(
+                        title = "Model download fixture", sizeText = "64 KB", state = installer.state,
+                        onStart = { installer.start(listOf(name to "unused"),
+                            com.cuscus.ffmpeggui.speech.ModelInstaller.Shape.FILES, folder, 65536L, store, install = {}) },
+                        onCancel = installer::stop, partBytes = installer.partBytes, note = installer.note,
+                        onDeletePart = installer::discardParts,
+                    ),
+                )
+            }
+            rule.onAllNodesWithText("Download now (64 KB)").onFirst().assertExists()
+            rule.onNode(hasText("Download now (64 KB)") and hasClickAction()).performClick()
+            rule.waitUntil(5_000) { !installer.note.value.isNullOrBlank() }
+            rule.onNodeWithText("Starting again, the server would not continue").assertExists()
+            shot("model-resume-server-restart")
+            installer.stop()
+            rule.waitUntil(5_000) { !installer.running }
+        } finally {
+            installer.stop()
+            releaseFetch.complete(Unit)
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun installStopBlocksRetryUntilStoreLeavesImporting() {
+        val folder = File(context.filesDir, "model-download/ci-import-${System.nanoTime()}")
+        val store = kotlinx.coroutines.flow.MutableStateFlow<com.cuscus.ffmpeggui.speech.SpeechModelStore.State>(
+            com.cuscus.ffmpeggui.speech.SpeechModelStore.State.Missing,
+        )
+        val stopCalls = java.util.concurrent.atomic.AtomicInteger()
+        val starts = java.util.concurrent.atomic.AtomicInteger()
+        val installer = com.cuscus.ffmpeggui.speech.ModelInstaller(context, folder) { _, target, _, progress ->
+            starts.incrementAndGet(); target.writeBytes(byteArrayOf(1)); progress(1, 1)
+        }
+        fun start() = installer.start(listOf("one" to "unused"), com.cuscus.ffmpeggui.speech.ModelInstaller.Shape.FILES,
+            folder, 1, store, stopStore = { stopCalls.incrementAndGet() }, install = {
+                store.value = com.cuscus.ffmpeggui.speech.SpeechModelStore.State.Importing(
+                    com.cuscus.ffmpeggui.speech.SpeechModelStore.Phase.CHECKING, 0.5f, "one")
+            })
+        try {
+            start()
+            rule.waitUntil(5_000) { store.value is com.cuscus.ffmpeggui.speech.SpeechModelStore.State.Importing }
+            installer.stop()
+            rule.waitUntil(5_000) { stopCalls.get() == 1 }
+            start()
+            assertTrue(installer.running)
+            assertEquals(1, starts.get())
+            store.value = com.cuscus.ffmpeggui.speech.SpeechModelStore.State.Missing
+            rule.waitUntil(5_000) { !installer.running }
+            assertEquals(1L, File(folder, "one").length())
+        } finally {
+            store.value = com.cuscus.ffmpeggui.speech.SpeechModelStore.State.Missing
+            installer.stop()
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun scopeHeaderKeepsTheChosenClipAfterCloseAndRestore() {
+        val project = com.cuscus.ffmpeggui.core.timeline.Timeline((1..4).map { i ->
+            com.cuscus.ffmpeggui.core.timeline.Clip("clip-$i", "source", (i - 1) * 2000L, i * 2000L)
+        })
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
+        restoration.setContent {
+            val selected = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>("clip-4") }
+            val open = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(true) }
+            if (open.value) {
+                ToolPanel(
+                    title = "Remove watermark",
+                    scopePicker = {
+                        ScopeChipRow(project.clips.mapIndexed { i, clip -> clip.id to "Clip ${i + 1}" },
+                            selected.value, true) { picked -> selected.value = picked }
+                    },
+                    onDone = { open.value = false },
+                    icon = androidx.compose.material.icons.Icons.Rounded.BrandingWatermark,
+                ) { androidx.compose.material3.Text("Four-clip project") }
+            } else {
+                androidx.compose.material3.TextButton(onClick = { open.value = true }) { androidx.compose.material3.Text("Reopen") }
+            }
+        }
+        rule.onNodeWithText("Remove watermark").assertExists()
+        rule.onNodeWithText("Clip 4").assertIsSelected()
+        shot("scope-four-clips-a-strip")
+        rule.onNodeWithText("Clip 3").performClick()
+        rule.onNodeWithText("Clip 3").assertIsSelected()
+        restoration.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("Clip 3").assertIsSelected()
+        rule.onNodeWithContentDescription(context.getString(R.string.panel_done)).performClick()
+        rule.onNodeWithText("Reopen").performClick()
+        rule.onNodeWithText("Clip 3").assertIsSelected()
+        shot("scope-four-clips-after-restore-and-reopen")
     }
 
     @Test

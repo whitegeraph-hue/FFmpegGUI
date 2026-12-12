@@ -45,6 +45,58 @@ class EditorOpenScreenshotTest {
     }
 
     @Test
+    fun realEditorAdvancesWithFourShortClipsAndSourceSound() {
+        val uri = installTestVideo()
+        val id = "ci-four-clips-" + java.util.UUID.randomUUID()
+        val name = "Preview four short clips with original sound"
+        val dir = java.io.File(context.filesDir, "projects/$id").apply { mkdirs() }
+        val duration = 8000L
+        val src = EditorSource(EditorSource.MAIN_ID, uri, "ci-test-video.mp4",
+            com.cuscus.ffmpeggui.core.model.MediaInfo.of(duration, true, 640, 360, 0L, true, frameRate = 25f))
+        val timeline = com.cuscus.ffmpeggui.core.timeline.Timeline((0..3).map { i ->
+            com.cuscus.ffmpeggui.core.timeline.Clip("clip-$i", src.id, 2000L * i, 2000L * (i + 1))
+        })
+        val time = System.currentTimeMillis()
+        val project = com.cuscus.ffmpeggui.projects.SavedProject(id, name,
+            com.cuscus.ffmpeggui.core.model.OutputFormat.MP4, time, time,
+            settings = ConversionSettings(sources = listOf(src), timeline = timeline))
+        java.io.File(dir, "project.json").writeText(com.cuscus.ffmpeggui.core.project.JsonText.write(
+            com.cuscus.ffmpeggui.projects.ProjectJson.write(project)))
+        try {
+            ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {
+                // ACTION_VIEW tests bypass onboarding; a fresh launch to Home does not.
+                if (Ui.waitFor("Skip", 5000)) {
+                    assertTrue("could not skip intro pages", Ui.tap("Skip"))
+                    assertTrue("onboarding summary missing", Ui.waitFor("Start creating", 10000))
+                    assertTrue("could not finish onboarding", Ui.tap("Start creating"))
+                }
+                var found = Ui.waitFor(name, 8_000)
+                repeat(5) {
+                    if (!found) {
+                        Ui.swipeRow("360 1250", "360 390")
+                        found = Ui.waitFor(name, 2_000)
+                    }
+                }
+                if (!found) { Ui.dump(); ShellShot.take("preview-real-editor-home-missing") }
+                assertTrue("four-clip project not on home screen", found)
+                assertTrue("could not open four-clip project", Ui.tap(name))
+                assertTrue("four clips did not reach the editor", Ui.waitFor("Clip 1 of 4", 40_000))
+                assertTrue("Watermark missing from tool rail", Ui.waitFor("Watermark", 10000))
+                assertTrue("project name missing in editor", Ui.waitFor(name, 10000))
+                assertTrue("could not press Play", Ui.tap("Play"))
+                Thread.sleep(3600)
+                val at = Ui.previewClockMs()
+                android.util.Log.i("CI-A11Y", "PREVIEW_REAL_EDITOR clips=4 audio=true elapsedApproxMs=3600 positionMs=$at")
+                ShellShot.take("preview-real-editor-four-clips")
+                assertTrue("four-clip editor did not cross the first cut, position=$at", at != null && at >= 2100L)
+            }
+        } finally {
+            dir.deleteRecursively()
+            context.contentResolver.delete(uri, null, null)
+        }
+    }
+
+    @Test
     fun editorOpensAndSmartToolsShow() {
         val uri = installTestVideo()
         val intent = Intent(context, MainActivity::class.java)
