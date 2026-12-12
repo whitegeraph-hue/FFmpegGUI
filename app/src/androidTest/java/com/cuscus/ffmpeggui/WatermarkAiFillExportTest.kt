@@ -170,9 +170,10 @@ class WatermarkAiFillExportTest {
             // takes its own external folder with it (the screenshots are kept the same way).
             listOf("numbers.txt", "two-clips-before.mp4", "two-clips-after.mp4").forEach { name ->
                 val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
-                ui.executeShellCommand("mkdir -p /sdcard/ci-shots; cp '${File(kept, name).absolutePath}' '/sdcard/ci-shots/$name'").use { pfd ->
-                    java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+                val said = ui.executeShellCommand("mkdir -p /sdcard/ci-shots; cp '${File(kept, name).absolutePath}' '/sdcard/ci-shots/$name'; echo rc=$?; ls -l '/sdcard/ci-shots/$name'").use { pfd ->
+                    java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes().toString(Charsets.UTF_8) }
                 }
+                Log.i(TAG, "kept $name for the pull: ${said.trim()}")
             }
         }
 

@@ -66,6 +66,22 @@ object Ui {
     /** Whether the node showing [text] says it is selected; null when there is no such node. */
     fun selected(text: String): Boolean? = find(text)?.isSelected
 
+    /**
+     * A real finger on the node showing [text]: a tap at the middle of its bounds,
+     * through the shell. The accessibility action can land on a stale copy of the
+     * node (the tree reports the same node from more than one window), and a tap is
+     * what a person does anyway.
+     */
+    fun tap(text: String): Boolean {
+        val node = find(text) ?: return false
+        val r = android.graphics.Rect().also { node.getBoundsInScreen(it) }
+        if (r.isEmpty) return false
+        ui.executeShellCommand("input tap ${r.centerX()} ${r.centerY()}").use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        }
+        return true
+    }
+
     /** Every node showing [text], with what it says about itself, for the CI log. */
     fun describe(text: String) {
         all().filter { label(it).contains(text, ignoreCase = true) }.forEach { n ->

@@ -72,7 +72,7 @@ class WatermarkScopeScreenshotTest {
                 assertTrue("the timeline shows no node for its clip", Ui.waitFor("Clip 1 of", 15_000))
                 Ui.dump()
                 Ui.describe("Clip 1 of")
-                assertTrue("could not tap the clip's node", Ui.click("Clip 1 of"))
+                assertTrue("could not tap the clip's node", Ui.tap("Clip 1 of"))
                 Thread.sleep(1_500)
                 Ui.describe("Clip 1 of")
                 assertTrue("tapping the clip's node did not select the clip", Ui.selected("Clip 1 of") == true)
