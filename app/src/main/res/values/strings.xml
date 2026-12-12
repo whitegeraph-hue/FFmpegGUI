@@ -190,6 +190,8 @@
     <!-- Editor: timeline -->
     <string name="timeline_fallback_name" translatable="false">clip_%1$d</string>
     <string name="timeline_clip_effects">Has its own effects</string>
+    <string name="timeline_clip_node">Clip %1$d of %2$d, %3$s</string>
+    <string name="timeline_clip_select">select this clip</string>
     <string name="timeline_trim_hint">Drag the handles to trim all the clips together, as one video. The clips themselves are left untouched.</string>
     <string name="fade_in">Fade in</string>
     <string name="fade_out">Fade out</string>

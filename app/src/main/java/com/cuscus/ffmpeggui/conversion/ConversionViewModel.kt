@@ -3285,8 +3285,10 @@ class ConversionViewModel(
                     }
                     is ConversionEvent.LogLine -> publishLog(logs, event.text, progress = null)
                     is ConversionEvent.Progress -> {
-                        publishLog(logs, line = null, progress = event.fraction)
-                        exportNotifier.progress(event.fraction)
+                        // With a fill to come, the export is the first stretch of the one bar.
+                        val share = if (wantsAi) FILL_BAR_FROM else 1f
+                        publishLog(logs, line = null, progress = event.fraction * share)
+                        exportNotifier.progress(event.fraction * share)
                     }
                     is ConversionEvent.Encoder -> _conversionState.update { current ->
                         (current as? ConversionState.Processing)?.copy(
@@ -3312,25 +3314,30 @@ class ConversionViewModel(
         // Held as its own value: the fill may replace what is in outcome.
         val rendered = outcome as? ConversionOutcome.Success
         if (aiFill && rendered != null) {
-            publishLog(logs, messages.watermarkFilling(), progress = null)
-            // The fill is its own job, after the export: it gets its own bar, its own count and
-            // its own estimate, rather than a percentage of something already finished.
-            val fillStartedAt = SystemClock.elapsedRealtime()
+            // One bar for the whole job, export and fill together, and one time-left figure
+            // that both the header and the log read: the fill works it out from the frames it
+            // really fills, and smooths the time each one takes, so the number falls steadily
+            // instead of being read off the last few frames and jumping about.
+            publishLog(logs, messages.watermarkFilling(), progress = FILL_BAR_FROM)
+            val eta = com.cuscus.ffmpeggui.core.erase.FillEta()
             var lastSaid = 0L
             val fillProgress: (Int, Int, com.cuscus.ffmpeggui.core.erase.FillPath?) -> Unit = { done, total, path ->
                 val now = SystemClock.elapsedRealtime()
-                if (now - lastSaid >= FILL_REPORT_EVERY_MS || done == total) {
+                val step = eta.frame(done, total, now)
+                val left = if (done > 0) step.leftMs else null
+                val fraction = FILL_BAR_FROM + step.fraction * (1f - FILL_BAR_FROM)
+                if (now - lastSaid >= FILL_REPORT_EVERY_MS || done >= total) {
                     lastSaid = now
-                    val elapsed = now - fillStartedAt
-                    val each = if (done > 0) elapsed / done else 0L
-                    val left = ((total - done).coerceAtLeast(0) * each)
                     publishLog(
                         logs,
-                        messages.watermarkFillProgress(done, total, each, InpaintTime.words(left), path),
-                        progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null,
+                        messages.watermarkFillProgress(done, total, step.eachMs, InpaintTime.words(step.leftMs), path),
+                        progress = fraction,
+                        leftMs = left,
                     )
-                    if (total > 0) exportNotifier.progress((done.toFloat() / total).coerceIn(0f, 1f))
+                } else {
+                    publishLog(logs, line = null, progress = fraction, leftMs = left)
                 }
+                exportNotifier.progress(fraction)
             }
             var why = com.cuscus.ffmpeggui.core.engine.FailureReason.AI_FILL_FAILED
             val filled = try {
@@ -4644,7 +4651,13 @@ class ConversionViewModel(
         }
     }
 
-    private fun publishLog(logs: LogBuffer, line: String?, progress: Float?, stage: ConversionStage? = null) {
+    private fun publishLog(
+        logs: LogBuffer,
+        line: String?,
+        progress: Float?,
+        stage: ConversionStage? = null,
+        leftMs: Long? = null,
+    ) {
         if (line != null) logs.add(line)
         _conversionState.update { current ->
             val previous = current as? ConversionState.Processing ?: return@update current
@@ -4653,6 +4666,7 @@ class ConversionViewModel(
                 logs = logs.snapshot(),
                 stage = stage ?: previous.stage,
                 encodingSinceMs = if (stage == ConversionStage.ENCODING || stage == ConversionStage.MARKING) SystemClock.elapsedRealtime() else previous.encodingSinceMs,
+                leftMs = leftMs ?: previous.leftMs,
             )
         }
     }
@@ -4840,6 +4854,9 @@ class ConversionViewModel(
     }
 
     companion object {
+
+        /** Where the fill's part of the one bar starts: the export takes the first tenth. */
+        private const val FILL_BAR_FROM = 0.1f
         /** How often the fill says where it is: often enough to move, not so often as to flood. */
         private const val FILL_REPORT_EVERY_MS = 2_000L
         private const val DEFAULT_INPUT_NAME = "input"

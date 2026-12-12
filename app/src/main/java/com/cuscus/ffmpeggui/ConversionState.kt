@@ -21,6 +21,13 @@ sealed class ConversionState {
         val startedAtMs: Long = 0L,
         val encodingSinceMs: Long = 0L,
         val hardware: Boolean? = null,
+        /**
+         * How long the AI fill still has, worked out by the fill itself from the time its
+         * frames are really taking (smoothed). Null while the export alone is running, where
+         * the time left comes from the encoding's own progress. The header and the log both
+         * read this one value, so they cannot disagree.
+         */
+        val leftMs: Long? = null,
     ) : ConversionState()
 
     /**

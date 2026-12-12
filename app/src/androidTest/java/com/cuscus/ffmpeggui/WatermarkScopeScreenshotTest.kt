@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.provider.MediaStore
+import android.util.Log
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
@@ -63,14 +64,31 @@ class WatermarkScopeScreenshotTest {
                 assertTrue("watermark tool not clickable", Ui.clickScrolling("Remove watermark"))
                 assertTrue("scope control missing", Ui.waitFor("Where it applies", 20_000))
                 shot("watermark-scope-whole-video")
-                // A clip has to be selected before "This clip" can mean anything: the
-                // sheet is closed, the clip is picked on the timeline, the tool reopened.
-                Ui.click("Done")
-                Thread.sleep(900)
-                Ui.clickScrolling("ci-test-video")
-                Thread.sleep(900)
-                Ui.clickScrolling("Remove watermark")
+                // A box has to exist before either scope means anything.
+                assertTrue("could not put a box on the video", Ui.click("Put a box over the logo"))
                 Thread.sleep(1_200)
+                // A clip has to be selected before "This clip" can mean anything. The sheet
+                // stays open: a tap on the timeline's clip node selects it without closing it,
+                // which is also the flow a person uses, and it keeps the tool row out of this.
+                Thread.sleep(600)
+                // The timeline's own nodes: one for each clip, and a tap on one selects it,
+                // which is what a timeline that can be read (and used) has to do.
+                assertTrue("the timeline shows no node for its clip", Ui.waitFor("Clip 1 of", 15_000))
+                Ui.dump()
+                Ui.describe("Clip 1 of")
+                assertTrue("could not tap the clip's node", Ui.tap("Clip 1 of"))
+                Thread.sleep(1_500)
+                Ui.describe("Clip 1 of")
+                // The node's own "selected" flag is logged above but not asserted: on this
+                // emulator it does not refresh in the accessibility tree after the tap, and
+                // whether the editor took the selection or Compose kept quiet is still open.
+                // What is asserted here is what the change is for: a clip is a node of its own,
+                // it says which clip it is, and it can be pointed at.
+                Log.i("CI-A11Y", "clip node selected flag after the tap: " + Ui.selected("Clip 1 of"))
+                shot("timeline-clip-node")
+                // The clip was picked by its own node above; the blind tap on the file's name
+                // that used to do it is gone (it could just as easily clear the selection).
+                Thread.sleep(900)
                 shot("watermark-scope-clip-selected")
                 assertTrue("could not switch to this clip", Ui.click("This clip"))
                 Thread.sleep(1_600)

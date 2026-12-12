@@ -348,6 +348,11 @@ fun ConfigScreen(
     var previewFullscreen by rememberSaveable { mutableStateOf(false) }
     // The video itself picked up on the preview (a tap on it): moved and resized there by hand.
     var videoSelected by rememberSaveable { mutableStateOf(false) }
+    // A finger is on the watermark box, placing or adjusting it. While it is, the editor steps
+    // back: the bar at the top and the row of controls under the video go, and the tools panel
+    // drops to its smallest, so the video has the room the box is being placed in. They all
+    // come back the moment the finger lifts, and nothing leaves the tool itself.
+    var placingWatermark by remember { mutableStateOf(false) }
     // An audio file: the editor works on the sound alone (no picture, texts or overlays).
     val audioMode = format.isAudioOnly
     // A GIF: pictures only, so no sound tools at all (the preview plays without sound too).
@@ -598,6 +603,9 @@ fun ConfigScreen(
     }
     /** Gives the focus to clip [clipId] (null = the whole video); a selected sound lets go. */
     val selectClip: (String?) -> Unit = { clipId ->
+        // What the selection was asked for and whether the clip is there to take it, for the
+        // CI log: a tap on the strip selects the clip it landed on, or says why it could not.
+        android.util.Log.i("CI-A11Y", "selectClip($clipId) at ${timeline.indexOf(clipId ?: "")} of ${timeline.clips.size}")
         selectedClipId = clipId
         smartEdit.onClipScope(clipId)
         selectedSoundId = null
@@ -762,6 +770,7 @@ fun ConfigScreen(
     // carry on editing the whole video in its place.
     LaunchedEffect(selectedClipId, selectedClip == null) {
         if (selectedClipId != null && selectedClip == null) {
+            android.util.Log.i("CI-A11Y", "selectedClipId $selectedClipId cleared: no such clip in the timeline")
             selectedTool = null
             selectedClipId = null
         }
@@ -1454,6 +1463,7 @@ fun ConfigScreen(
                 watermarkBox = scopeEffects.watermark
                     ?.takeIf { selectedTool == EditorTool.WATERMARK && !previewFullscreen }
                     ?.let { CropRect(left = it.left, top = it.top, width = it.width, height = it.height) },
+                onWatermarkHeld = { held -> placingWatermark = held },
                 onWatermarkChange = { box ->
                     onUpdateEffects(scopeClipId) { effects ->
                         effects.copy(
@@ -2592,11 +2602,11 @@ fun ConfigScreen(
                 val motion = MaterialTheme.motionScheme
                 val panelWidth = (maxWidth * SIDE_PANEL_SHARE).coerceIn(SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_MAX_WIDTH)
                 Column(modifier = Modifier.fillMaxSize().imePadding()) {
-                    if (!full) topBar(playerSide, usualLayout)
+                    if (!full && !placingWatermark) topBar(playerSide, usualLayout)
                     Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             movablePreview(Modifier.weight(1f).fillMaxWidth())
-                            if (!full) controls()
+                            if (!full && !placingWatermark) controls()
                         }
                         if (!full) AnimatedContent(
                             targetState = selectedTool,
@@ -2626,14 +2636,14 @@ fun ConfigScreen(
                     modifier = Modifier.fillMaxSize().imePadding(),
                     player = {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            if (!full) topBar(playerSide, usualLayout)
+                            if (!full && !placingWatermark) topBar(playerSide, usualLayout)
                             movablePreview(Modifier.weight(1f).fillMaxWidth())
                         }
                     },
                     tools = {
                         if (!full) {
                             Column(modifier = Modifier.fillMaxSize()) {
-                                controls()
+                                if (!placingWatermark) controls()
                                 toolsPane(Modifier.fillMaxWidth().weight(1f))
                             }
                         }
@@ -2644,7 +2654,8 @@ fun ConfigScreen(
                 // preview a usable size; the timeline and tool row keep their height.
                 val density = LocalDensity.current
                 val tallestTools = (maxHeight - EDITOR_CHROME_HEIGHT - MIN_PREVIEW_HEIGHT).coerceAtLeast(EDITOR_TOOLS_HEIGHT)
-                val wantedTools = if (selectedTool == null) {
+                val wantedTools = if (selectedTool == null || placingWatermark) {
+                    // Placing the box, the panel drops to its smallest: the video takes the rest.
                     EDITOR_TOOLS_HEIGHT
                 } else {
                     (PANEL_HEADER_HEIGHT + with(density) { panelContentPx.toDp() } + 8.dp).coerceIn(EDITOR_TOOLS_HEIGHT, tallestTools)
@@ -2655,9 +2666,9 @@ fun ConfigScreen(
                     label = "toolsHeight",
                 )
                 Column(modifier = Modifier.fillMaxSize().imePadding()) {
-                    if (!full) topBar(playerSide, usualLayout)
+                    if (!full && !placingWatermark) topBar(playerSide, usualLayout)
                     movablePreview(Modifier.weight(1f).fillMaxWidth())
-                    if (!full) controls()
+                    if (!full && !placingWatermark) controls()
                     if (!full) toolsPane(Modifier.fillMaxWidth().height(toolsHeight))
                 }
             }

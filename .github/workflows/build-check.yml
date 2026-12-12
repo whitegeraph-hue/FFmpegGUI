@@ -11,6 +11,7 @@ on:
       - linux-desktop
       # The watermark box's own branch, until it is merged into the one above.
       - watermark-removal
+      - watermark-proof-and-labels
   workflow_dispatch:
 
 permissions:
@@ -49,10 +50,13 @@ jobs:
         # before it compiles anything.
         run: |
           set -o pipefail
-          for attempt in 1 2 3; do
+          # The Gradle plugin portal has been down for minutes at a time: five tries, longer waits.
+          for attempt in 1 2 3 4 5; do
             ./gradlew :core:test :app:assembleDebug --stacktrace 2>&1 | tee build.log && exit 0
             echo "attempt $attempt failed, trying again"
-            sleep 20
+            # The plugin repository goes down for minutes at a time: give it longer than a
+            # few seconds to come back, or all three attempts fail together.
+            sleep 90
           done
           exit 1
 

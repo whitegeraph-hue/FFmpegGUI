@@ -10,6 +10,7 @@ on:
       - smart-editing-features
       - linux-desktop
       - watermark-removal
+      - watermark-proof-and-labels
   workflow_dispatch:
 
 permissions:
@@ -70,7 +71,7 @@ jobs:
           # One line: the runner runs each line in its own shell, so a multiline
           # script would lose rc and mask test failures. The debug package is
           # com.cuscus.ffmpeggui.debug.
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cuscus.ffmpeggui.PlaybackAdvancesRuntimeTest,com.cuscus.ffmpeggui.SmartPanelsScreenshotTest,com.cuscus.ffmpeggui.EditorOpenScreenshotTest,com.cuscus.ffmpeggui.WatermarkScopeScreenshotTest,com.cuscus.ffmpeggui.ExportSmokeTest,com.cuscus.ffmpeggui.SelectedClipRuntimeTest,com.cuscus.ffmpeggui.CreativeEffectsRuntimeTest --stacktrace; rc=$?; mkdir -p ci-shots; adb pull /sdcard/ci-shots/ ci-shots/ || echo "no screenshots pulled (tests may have failed before writing any)"; adb logcat -d -s CI-A11Y CI-CLOCK > ci-shots/editor-tree.txt; cp -r app/build/outputs/androidTest-results ci-shots/test-results; exit $rc
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cuscus.ffmpeggui.PlaybackAdvancesRuntimeTest,com.cuscus.ffmpeggui.SmartPanelsScreenshotTest,com.cuscus.ffmpeggui.EditorOpenScreenshotTest,com.cuscus.ffmpeggui.WatermarkScopeScreenshotTest,com.cuscus.ffmpeggui.WatermarkPlacementScreenshotTest,com.cuscus.ffmpeggui.ProgressOneNumberTest,com.cuscus.ffmpeggui.ExportSmokeTest,com.cuscus.ffmpeggui.SelectedClipRuntimeTest,com.cuscus.ffmpeggui.CreativeEffectsRuntimeTest --stacktrace; rc=$?; mkdir -p ci-shots; adb pull /sdcard/ci-shots/ ci-shots/ || echo "no screenshots pulled (tests may have failed before writing any)"; adb logcat -d -s CI-A11Y CI-CLOCK > ci-shots/editor-tree.txt; cp -r app/build/outputs/androidTest-results ci-shots/test-results; exit $rc
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -148,5 +149,67 @@ jobs:
         with:
           name: rate-badge-shots
           path: ci-shots/
+          retention-days: 5
+          if-no-files-found: ignore
+
+  watermark-ai-fill:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install the Android SDK packages
+        run: |
+          SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SM" ] || SM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)"
+          yes | "$SM" --sdk_root="$ANDROID_HOME" --licenses > /dev/null
+          "$SM" --sdk_root="$ANDROID_HOME" "platforms;android-37.1" "build-tools;37.0.0"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+      - name: Fetch the pinned FFmpeg runtime
+        run: bash scripts/fetch-ffmpeg-kit-next.sh
+
+      - name: Build the app and the on-device tests
+        run: |
+          for attempt in 1 2 3; do
+            ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace && exit 0
+            echo "attempt $attempt failed, trying again"
+            # The plugin repository goes down for minutes at a time: give it longer than a
+            # few seconds to come back, or all three attempts fail together.
+            sleep 60
+          done
+          exit 1
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Fill the box in on a two-clip video
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          disable-linux-hw-accel: false
+          # One line: the runner runs each line in its own shell. The test fetches the
+          # eraser's model the way the settings screen does (the app's own download,
+          # hash checked against its pin): a pushed file cannot land in the app's own
+          # folder on API 34, the sandbox refuses to create it. Both videos and the
+          # numbers come back in the artifact, out of the app's external files.
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cuscus.ffmpeggui.WatermarkAiFillExportTest,com.cuscus.ffmpeggui.MarksCancelledTest --stacktrace; rc=$?; mkdir -p ci-fill; adb pull /sdcard/Movies/FFmpegGUI-CI/ ci-fill/ || echo "no clips pulled"; adb pull /sdcard/Download/FFmpegGUI-CI/ ci-fill/ || echo "no numbers pulled"; adb logcat -d > ci-fill/logcat.txt; exit $rc
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: watermark-ai-fill
+          path: ci-fill/
           retention-days: 5
           if-no-files-found: ignore

@@ -635,6 +635,10 @@ private fun TimeTile(icon: ImageVector, label: String, value: String?, emphasize
 
 /** The time left, once the encoding has run long enough to tell; null before. */
 private fun timeLeftMs(state: ConversionState.Processing, now: Long): Long? {
+    // An AI fill works its own time left out, from the frames it really fills and the time
+    // they really take: the header shows that number, the same one the log says, rather than
+    // a second guess that can disagree with it.
+    state.leftMs?.let { return it }
     if ((state.stage != ConversionStage.ENCODING && state.stage != ConversionStage.MARKING) || state.encodingSinceMs <= 0L) return null
     val fraction = state.progress
     val encoding = now - state.encodingSinceMs

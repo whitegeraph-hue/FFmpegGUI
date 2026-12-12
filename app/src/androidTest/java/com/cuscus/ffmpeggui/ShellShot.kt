@@ -53,9 +53,6 @@ object Ui {
     private fun label(n: android.view.accessibility.AccessibilityNodeInfo): String =
         listOfNotNull(n.text?.toString(), n.contentDescription?.toString()).joinToString(" | ")
 
-    /** Every label in the tree, for a test that reads a value instead of clicking it. */
-    fun texts(): List<String> = all().map { label(it) }.filter { it.isNotBlank() }
-
     /** What the accessibility tree holds, for the CI log when a lookup fails. */
     fun dump() {
         val nodes = all()
@@ -63,10 +60,46 @@ object Ui {
         nodes.forEach { android.util.Log.i("CI-A11Y", "${it.className} click=${it.isClickable} '${label(it)}'") }
     }
 
+    /**
+     * The node showing [text]: an exact label wins over one that merely contains it. Without
+     * that, "Put a box over the logo" matched the panel's own hint ("Put a box over the logo,
+     * then choose how it goes") before the button, and the click went to the card around it.
+     */
     private fun find(text: String): android.view.accessibility.AccessibilityNodeInfo? {
-        val nodes=all()
-        return nodes.firstOrNull { it.text?.toString()?.equals(text,ignoreCase=true)==true || it.contentDescription?.toString()?.equals(text,ignoreCase=true)==true }
-            ?: nodes.firstOrNull { label(it).contains(text,ignoreCase=true) }
+        val nodes = all()
+        return nodes.firstOrNull { label(it).equals(text, ignoreCase = true) }
+            ?: nodes.firstOrNull { label(it).contains(text, ignoreCase = true) }
+    }
+
+    /** Whether the node showing [text] says it is selected; null when there is no such node. */
+    fun selected(text: String): Boolean? = find(text)?.isSelected
+
+    /**
+     * A real finger on the node showing [text]: a tap at the middle of its bounds,
+     * through the shell. The accessibility action can land on a stale copy of the
+     * node (the tree reports the same node from more than one window), and a tap is
+     * what a person does anyway.
+     */
+    fun tap(text: String): Boolean {
+        val node = find(text) ?: return false
+        val r = android.graphics.Rect().also { node.getBoundsInScreen(it) }
+        if (r.isEmpty) return false
+        ui.executeShellCommand("input tap ${r.centerX()} ${r.centerY()}").use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        }
+        return true
+    }
+
+    /** Every node showing [text], with what it says about itself, for the CI log. */
+    fun describe(text: String) {
+        all().filter { label(it).contains(text, ignoreCase = true) }.forEach { n ->
+            val r = android.graphics.Rect().also { n.getBoundsInScreen(it) }
+            android.util.Log.i(
+                "CI-A11Y",
+                "match '${label(n)}' class=${n.className} clickable=${n.isClickable} enabled=${n.isEnabled} " +
+                    "selected=${n.isSelected} focusable=${n.isFocusable} bounds=$r",
+            )
+        }
     }
 
     fun waitFor(text: String, timeoutMs: Long): Boolean {
@@ -99,15 +132,18 @@ object Ui {
 
     /** Clicks [text], swiping the tool strip left a few times to bring it in view. */
     fun clickScrolling(text: String): Boolean {
-        repeat(15) {
+        // The tool row scrolls both ways: a swipe one way brings the later tools in, the
+        // other brings the earlier ones back. Trying only one way left the row at its start
+        // and the tool out of reach, which read as "the panel never opened".
+        // Alternating directions, so a row that was scrolled past the tool comes back to it
+        // instead of walking away in one direction and giving up.
+        repeat(8) { step ->
             if (click(text)) return true
-            val strip=all().firstOrNull {n->
-                val r=android.graphics.Rect().also {n.getBoundsInScreen(it)}
-                n.isScrollable && r.width()>r.height()*2 && r.height()>20
-            }
-            if(strip!=null)strip.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-            Thread.sleep(400)
+            val swipe = if (step % 2 == 0) "1000 2175 200 2175" else "200 2175 1000 2175"
+            ui.executeShellCommand("input swipe $swipe 250").use { it.fileDescriptor }
+            Thread.sleep(500)
         }
+        android.util.Log.i("CI-A11Y", "clickScrolling: '$text' was never in the tool row")
         return false
     }
 }
