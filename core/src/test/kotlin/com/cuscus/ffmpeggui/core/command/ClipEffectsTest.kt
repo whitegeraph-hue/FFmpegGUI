@@ -13,6 +13,7 @@ import com.cuscus.ffmpeggui.core.model.Segment
 import com.cuscus.ffmpeggui.core.model.SourceInfo
 import com.cuscus.ffmpeggui.core.model.Stabilization
 import com.cuscus.ffmpeggui.core.model.TextOverlay
+import com.cuscus.ffmpeggui.core.model.Watermark
 import com.cuscus.ffmpeggui.core.time.expectedOutputDurationMs
 import com.cuscus.ffmpeggui.core.time.joinedDurationMs
 import org.junit.Assert.assertEquals
@@ -274,5 +275,18 @@ class ClipEffectsTest {
         // The video clip is still reversed; the still is not.
         assertTrue(graph, graph.contains("[0:v]reverse"))
         assertFalse(graph, graph.contains("[1:v]reverse"))
+    }
+
+    @Test
+    fun `a box on one clip takes nothing from the clips beside it`() {
+        val box = Watermark(left = 0.1f, top = 0.2f, width = 0.3f, height = 0.4f)
+        val boxed = Segment(0, 3_000, 6_000, Effects(watermark = box), clipId = "b")
+        val request = request { copy(segments = listOf(plain, boxed)) }
+        val graph = args(request).valueOf("-filter_complex")
+        // One box in the whole graph, and it is on the clip that carries it: the
+        // segment's own frame is what its fractions are measured against.
+        assertEquals(1, graph.split("delogo=").size - 1)
+        assertTrue(graph.contains("delogo=x=192:y=216:w=576:h=432"))
+        assertFalse(graph.substringBefore("delogo=").contains("gblur"))
     }
 }
