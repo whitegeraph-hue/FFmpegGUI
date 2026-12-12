@@ -509,7 +509,9 @@ fun ToolPanel(
                 // two statements of the same fact would drift apart.
                 if (scopePicker != null) {
                     Spacer(modifier = Modifier.width(10.dp))
-                    Box(modifier = Modifier.weight(1f, fill = false)) { scopePicker() }
+                    // The picker takes its share of the header and scrolls inside it: with one
+                    // chip it sat squeezed against the title, with four it needs the room.
+                    Box(modifier = Modifier.weight(1f)) { scopePicker() }
                 } else if (scope != null) {
                     Spacer(modifier = Modifier.width(10.dp))
                     Box(
