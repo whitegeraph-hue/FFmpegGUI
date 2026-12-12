@@ -40,12 +40,14 @@ jobs:
       - name: Build the app and the on-device tests
         # Same flaky plugin fetch as the build check: retry before giving up.
         run: |
-          for attempt in 1 2 3; do
+          # The Gradle plugin portal has been down for minutes at a time today: five tries,
+          # each with a longer wait, rather than three.
+          for attempt in 1 2 3 4 5; do
             ./gradlew :core:test :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace && exit 0
             echo "attempt $attempt failed, trying again"
             # The plugin repository goes down for minutes at a time: give it longer than a
             # few seconds to come back, or all three attempts fail together.
-            sleep 60
+            sleep 90
           done
           exit 1
 
