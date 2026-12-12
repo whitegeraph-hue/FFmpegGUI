@@ -89,6 +89,110 @@ class ExportSmokeTest {
         }
     }
 
+    @Test
+    fun sameFileHasDifferentDetectionsInTwoClips() = runBlocking {
+        val input = File(context.cacheDir, "ci-scoped-analysis.mp4")
+        testAssets.open(input.name).use { src -> input.outputStream().use { src.copyTo(it) } }
+        val source = android.net.Uri.fromFile(input).toString()
+        val reader = com.cuscus.ffmpeggui.media.FfmpegEditAnalysis(context, FfmpegKitExecutor())
+        val first = com.cuscus.ffmpeggui.core.editing.AnalysisWindow(0, 3000, 0)
+        val second = com.cuscus.ffmpeggui.core.editing.AnalysisWindow(5000, 3000, 3000)
+        val pauses = checkNotNull(reader.silencesOf(source, 9000, window = second))
+        assertTrue(checkNotNull(reader.silencesOf(source, 9000, window = first)).isEmpty())
+        assertTrue("second clip's silence was $pauses", pauses.any { it.first in 340..500 && it.second in 1530..1700 })
+        assertTrue(checkNotNull(reader.sceneChangesOf(source, window = first)).isEmpty())
+        val points = checkNotNull(reader.sceneChangesOf(source, window = second)).mapNotNull(second::pointOnTimeline)
+        assertTrue("second clip's scene mapped to $points", points.single() in 4900..5100)
+        val noBeats = checkNotNull(reader.beatsOf(source, 9000, window = first)).beatsMs
+        val beats = checkNotNull(reader.beatsOf(source, 9000, window = second)).beatsMs.mapNotNull(second::pointOnTimeline)
+        assertTrue("steady tone produced beats $noBeats", noBeats.isEmpty())
+        assertTrue("second clip's beats mapped to $beats", beats.isNotEmpty() && beats.all { it in 3001..5999 })
+    }
+
+    @Test
+    fun previewReportsSameMediaAtOneTwoFourAndEightClips() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val first = File(context.cacheDir, "ci-preview-bench.mp4")
+        testAssets.open("ci-test-video.mp4").use { src -> first.outputStream().use { src.copyTo(it) } }
+        val url = android.net.Uri.fromFile(first)
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        for (count in listOf(1, 2, 4, 8)) {
+            val finishes = java.util.concurrent.CountDownLatch(1)
+            val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
+            main.post {
+                try {
+                    val preview = com.cuscus.ffmpeggui.preview.EditorPreviewPlayer(context)
+                    val texture = android.graphics.SurfaceTexture(false).apply { setDefaultBufferSize(640, 360) }
+                    val surface = android.view.Surface(texture)
+                    val frames = java.util.concurrent.atomic.AtomicInteger()
+                    preview.videoPlayer.setVideoSurface(surface)
+                    preview.videoPlayer.setVideoFrameMetadataListener { _, _, _, _ ->
+                        frames.incrementAndGet()
+                    }
+                    val duration = 8000L
+                    val spans = (0 until count).map { i ->
+                        com.cuscus.ffmpeggui.preview.PreviewClip(url, i * duration / count, (i + 1) * duration / count, duration)
+                    }
+                    preview.setSequence(spans, List(count) { com.cuscus.ffmpeggui.preview.ClipLevels() })
+                    val created = android.os.SystemClock.elapsedRealtime()
+                    var started = 0L
+                    var baseline = 0
+                    var droppedBaseline = 0
+                    val samples = LongArray(count)
+                    val ticksNs = LongArray(count)
+                    val buffered = IntArray(count)
+                    fun finish() {
+                        preview.videoPlayer.clearVideoSurface()
+                        preview.release()
+                        surface.release()
+                        texture.release()
+                        finishes.countDown()
+                    }
+                    val probe = object : Runnable {
+                        override fun run() {
+                            try {
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                if (started == 0L && preview.videoPlayer.playbackState == androidx.media3.common.Player.STATE_READY) {
+                                    baseline = frames.get()
+                                    droppedBaseline = preview.videoPlayer.videoDecoderCounters?.droppedBufferCount ?: 0
+                                    started = now
+                                    preview.play()
+                                }
+                                val ts = System.nanoTime()
+                                val snapshot = preview.tick()
+                                val segment = snapshot.segment.coerceIn(0, count - 1)
+                                if (started != 0L) {
+                                    samples[segment]++
+                                    ticksNs[segment] += System.nanoTime() - ts
+                                    if (preview.videoPlayer.playbackState == androidx.media3.common.Player.STATE_BUFFERING) buffered[segment]++
+                                }
+                                if ((started != 0L && now - started >= 7600L) || now - created >= 16000L) {
+                                    check(started > 0) { "decoder never became ready for $count clips" }
+                                    val wall = now - started
+                                    val perClipUs = samples.indices.map { i -> if (samples[i] == 0L) 0 else ticksNs[i] / samples[i] / 1000L }
+                                    val rendered = frames.get() - baseline
+                                    val dropped = (preview.videoPlayer.videoDecoderCounters?.droppedBufferCount ?: 0) - droppedBaseline
+                                    android.util.Log.i("CI-A11Y", "PREVIEW clips=$count fps=25 prepareMs=${started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()}")
+                                    check(rendered > 0) { "no frames were scheduled on the video surface" }
+                                    finish()
+                                } else main.postDelayed(this, 16L)
+                            } catch (e: Throwable) {
+                                failure.set(e)
+                                finish()
+                            }
+                        }
+                    }
+                    main.post(probe)
+                } catch (e: Throwable) {
+                    failure.set(e)
+                    finishes.countDown()
+                }
+            }
+            assertTrue("preview benchmark timed out ($count clips)", finishes.await(20, java.util.concurrent.TimeUnit.SECONDS))
+            failure.get()?.let { throw it }
+        }
+    }
+
     private fun channelAverages(frame: Bitmap?): Pair<Float, Float> {
         requireNotNull(frame) { "no frame at the requested time" }
         val pixels = IntArray(frame.width * frame.height)

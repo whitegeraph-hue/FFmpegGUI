@@ -1903,7 +1903,7 @@ class ConversionViewModel(
      * the files not listened to yet, or all of them again with [again]. The words
      * show in the preview as they are found.
      */
-    fun generateSubtitles(again: Boolean = false) {
+    fun generateSubtitles(again: Boolean = false, sourceId: String? = null) {
         val features = smart ?: return
         if (speechJob?.isActive == true) return
         if (!features.ready) {
@@ -1912,7 +1912,9 @@ class ConversionViewModel(
         }
         val settings = _settings.value
         // The files of the clips that play, then the sounds placed on the video.
-        val files = settings.listenedFiles().filter { again || it.key !in settings.spokenWords }
+        val files = settings.listenedFiles().filter {
+            (sourceId == null || it.key == sourceId) && (again || it.key !in settings.spokenWords)
+        }
         if (files.isEmpty()) {
             _speech.value = SpeechStatus.Idle
             return
@@ -4282,16 +4284,20 @@ class ConversionViewModel(
         return mapToTimeline(ms, ms + 1, footage.segments, index).firstOrNull()?.first
     }
 
-    /**
-     * Suggests the pauses and hesitations of the main file worth cutting. The
-     * file's words are needed: when it was not listened to yet the status says
-     * so (the panel's button then starts the listening, see generateSubtitles).
-     */
-    private fun Timeline.analysisWindow(clipId: String): AnalysisWindow? {
-        val index = indexOf(clipId)
-        val clip = clips.getOrNull(index) ?: return null
-        if (clip.lengthMs <= 0L) return null
-        return AnalysisWindow(clip.startMs, clip.lengthMs, startOf(index))
+    private data class AnalysisTarget(val source: EditorSource, val window: AnalysisWindow)
+
+    private fun ConversionSettings.analysisTargets(clipId: String?): List<AnalysisTarget> =
+        timeline.clips.mapIndexedNotNull { index, clip ->
+            if (clip.lengthMs <= 0 || (clipId != null && clip.id != clipId)) return@mapIndexedNotNull null
+            val source = source(clip.sourceId) ?: return@mapIndexedNotNull null
+            AnalysisTarget(source, AnalysisWindow(clip.startMs, clip.lengthMs, timeline.startOf(index)))
+        }
+
+    fun listenForPauseCuts(clipId: String?) {
+        val settings = _settings.value
+        val sourceId = clipId?.let { id -> settings.timeline.clips.firstOrNull { it.id == id }?.sourceId ?: return }
+        generateSubtitles(sourceId = sourceId)
+        _pauseCuts.value = PauseCutsStatus.Idle
     }
 
     private var pauseCutsTimeline: Timeline? = null
@@ -4301,40 +4307,31 @@ class ConversionViewModel(
         if (pauseCutsJob?.isActive == true) return
         val settings = _settings.value
         val timeline = settings.timeline
-        val window = clipId?.let { timeline.analysisWindow(it) }
-        if (clipId != null && window == null) {
-            _pauseCuts.value = PauseCutsStatus.Failed
-            return
-        }
-        val sourceId = if (clipId == null) EditorSource.MAIN_ID else timeline.clips[timeline.indexOf(clipId)].sourceId
-        val source = settings.source(sourceId) ?: return
-        val words = settings.spokenWords[sourceId]
+        val targets = settings.analysisTargets(clipId).filter { !it.source.isStill && it.source.info?.hasAudio != false }
         pauseCutsTimeline = timeline
-        if (words == null) {
+        if (targets.any { it.source.id !in settings.spokenWords }) {
             _pauseCuts.value = PauseCutsStatus.NeedsWords
-            return
-        }
-        if (words.isEmpty() || source.isStill) {
-            _pauseCuts.value = PauseCutsStatus.Ready(emptyList(), emptySet())
             return
         }
         pauseCutsJob = viewModelScope.launch {
             _pauseCuts.value = PauseCutsStatus.Working
             try {
-                val durationMs = window?.lengthMs ?: source.info?.durationMs ?: 0L
-                val silences = features.editAnalysis.silencesOf(source.uri.toString(), durationMs, window = window)
+                val cuts = buildList {
+                    for ((source, window) in targets) {
+                        val words = window.wordsOnWindow(settings.spokenWords[source.id].orEmpty())
+                        if (words.isEmpty()) continue
+                        val silences = features.editAnalysis.silencesOf(source.uri.toString(), source.durationMs, window = window)
+                        if (silences == null) {
+                            _pauseCuts.value = PauseCutsStatus.Failed
+                            return@launch
+                        }
+                        addAll(window.cutsOnTimeline(PauseCuts.suggest(words, silences, window.lengthMs, minPauseMs)))
+                    }
+                }
                 if (_settings.value.timeline != timeline) {
                     _pauseCuts.value = PauseCutsStatus.Idle
                     return@launch
                 }
-                if (silences == null) {
-                    _pauseCuts.value = PauseCutsStatus.Failed
-                    return@launch
-                }
-                val localWords = window?.wordsOnWindow(words) ?: words
-                val suggestions = PauseCuts.suggest(localWords, silences, durationMs, minPauseMs = minPauseMs)
-                val cuts = if (window != null) window.cutsOnTimeline(suggestions)
-                    else suggestions.ontoTimeline().normalized(timeline.durationMs, minGapMs = 120L)
                 _pauseCuts.value = PauseCutsStatus.Ready(cuts, cuts.indices.toSet())
             } catch (e: CancellationException) {
                 if (_pauseCuts.value is PauseCutsStatus.Working) _pauseCuts.value = PauseCutsStatus.Idle
@@ -4384,30 +4381,25 @@ class ConversionViewModel(
         if (sceneSplitsJob?.isActive == true) return
         val settings = _settings.value
         val timeline = settings.timeline
-        val window = clipId?.let { timeline.analysisWindow(it) }
-        if (clipId != null && window == null) {
-            _sceneSplits.value = SceneSplitsStatus.Failed
-            return
-        }
-        val sourceId = if (clipId == null) EditorSource.MAIN_ID else timeline.clips[timeline.indexOf(clipId)].sourceId
-        val source = settings.source(sourceId) ?: return
+        val targets = settings.analysisTargets(clipId).filter { !it.source.isStill }
         sceneSplitsTimeline = timeline
-        val mapPoint: (Long) -> Long? = if (window == null) ::filePointOntoTimeline else window::pointOnTimeline
-        if (source.isStill) return
         sceneSplitsJob = viewModelScope.launch {
             _sceneSplits.value = SceneSplitsStatus.Working
             try {
-                val scenes = features.editAnalysis.sceneChangesOf(source.uri.toString(), threshold, window)
+                val points = buildList {
+                    for ((source, window) in targets) {
+                        val scenes = features.editAnalysis.sceneChangesOf(source.uri.toString(), threshold, window)
+                        if (scenes == null) {
+                            _sceneSplits.value = SceneSplitsStatus.Failed
+                            return@launch
+                        }
+                        addAll(scenes.mapNotNull(window::pointOnTimeline))
+                    }
+                }.distinct().sorted().filter(timeline::canSplitAt)
                 if (_settings.value.timeline != timeline) {
                     _sceneSplits.value = SceneSplitsStatus.Idle
                     return@launch
                 }
-                if (scenes == null) {
-                    _sceneSplits.value = SceneSplitsStatus.Failed
-                    return@launch
-                }
-                val points = scenes.mapNotNull(mapPoint).distinct().sorted()
-                    .filter { _settings.value.timeline.canSplitAt(it) }
                 _sceneSplits.value = SceneSplitsStatus.Ready(points, points.indices.toSet())
             } catch (e: CancellationException) {
                 if (_sceneSplits.value is SceneSplitsStatus.Working) _sceneSplits.value = SceneSplitsStatus.Idle
@@ -4446,35 +4438,29 @@ class ConversionViewModel(
         if (beatsJob?.isActive == true) return
         val settings = _settings.value
         val timeline = settings.timeline
-        val window = clipId?.let { timeline.analysisWindow(it) }
-        if (clipId != null && window == null) {
-            _beats.value = BeatsStatus.Failed
-            return
-        }
-        val sourceId = if (clipId == null) EditorSource.MAIN_ID else timeline.clips[timeline.indexOf(clipId)].sourceId
-        val source = settings.source(sourceId) ?: return
+        val targets = settings.analysisTargets(clipId).filter { !it.source.isStill && it.source.info?.hasAudio != false }
         beatsTimeline = timeline
-        val mapPoint: (Long) -> Long? = if (window == null) ::filePointOntoTimeline else window::pointOnTimeline
-        if (source.isStill || source.info?.hasAudio == false) return
         beatsJob = viewModelScope.launch {
             _beats.value = BeatsStatus.Working
             try {
-                val found = features.editAnalysis.beatsOf(source.uri.toString(), source.info?.durationMs ?: 0L, window = window)
+                val beats = mutableListOf<Long>()
+                val onsets = mutableListOf<Long>()
+                val tempos = mutableSetOf<Double?>()
+                for ((source, window) in targets) {
+                    val found = features.editAnalysis.beatsOf(source.uri.toString(), source.durationMs, window = window)
+                        ?: continue
+                    val inClip = found.beatsMs.mapNotNull(window::pointOnTimeline)
+                    if (inClip.isEmpty()) continue
+                    beats += inClip
+                    onsets += found.onsetsMs.mapNotNull(window::pointOnTimeline)
+                    tempos += found.tempoBpm
+                }
                 if (_settings.value.timeline != timeline) {
                     _beats.value = BeatsStatus.Idle
                     return@launch
                 }
-                if (found == null || found.beatsMs.isEmpty()) {
-                    _beats.value = BeatsStatus.Failed
-                    return@launch
-                }
-                val beats = found.beatsMs.mapNotNull(mapPoint).distinct().sorted()
-                val onsets = found.onsetsMs.mapNotNull(mapPoint).distinct().sorted()
-                if (beats.isEmpty()) {
-                    _beats.value = BeatsStatus.Failed
-                } else {
-                    _beats.value = BeatsStatus.Ready(onsets, beats, found.tempoBpm)
-                }
+                _beats.value = if (beats.isEmpty()) BeatsStatus.Failed
+                    else BeatsStatus.Ready(onsets.distinct().sorted(), beats.distinct().sorted(), tempos.singleOrNull())
             } catch (e: CancellationException) {
                 if (_beats.value is BeatsStatus.Working) _beats.value = BeatsStatus.Idle
                 throw e

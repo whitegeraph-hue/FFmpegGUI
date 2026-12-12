@@ -56,7 +56,7 @@ class SmartEditUi(
     val onApplyPauseCuts: () -> Unit = {},
     val onDismissPauseCuts: () -> Unit = {},
     /** Starts listening to the video (its words are needed for the pause cuts). */
-    val onListen: () -> Unit = {},
+    val onListen: (String?) -> Unit = {},
     val onFindSceneSplits: (String?) -> Unit = {},
     val onToggleSceneSplit: (Int) -> Unit = {},
     val onApplySceneSplits: () -> Unit = {},
@@ -112,7 +112,7 @@ fun PauseCutsPanel(ui: SmartEditUi, clipId: String? = null) {
             }
             PauseCutsStatus.NeedsWords -> PanelCard {
                 SmartNote(stringResource(R.string.smart_cuts_need_words))
-                Button(onClick = ui.onListen, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { ui.onListen(clipId) }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.smart_cuts_listen))
                 }
             }
