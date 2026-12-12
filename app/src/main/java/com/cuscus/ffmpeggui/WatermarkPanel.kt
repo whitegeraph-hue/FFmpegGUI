@@ -22,6 +22,8 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.BrandingWatermark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Movie
@@ -41,6 +43,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.cuscus.ffmpeggui.core.model.Watermark
+import com.cuscus.ffmpeggui.core.model.WatermarkMask
 import com.cuscus.ffmpeggui.core.model.WatermarkMethod
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialShapes
@@ -193,6 +196,26 @@ internal fun WatermarkPanel(
                 },
                 enabled = enabled,
             )
+            // What inside the box goes. The box is the default because it cannot guess wrong;
+            // the letters keep the background that did not need touching, and are only used
+            // when the fill finds them clearly in the frames, otherwise the box is filled and
+            // the fill says why.
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = stringResource(R.string.watermark_mask_title),
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            OptionTileRow(
+                options = listOf(
+                    TileOption(WatermarkMask.BOX, stringResource(R.string.watermark_mask_box), Icons.Rounded.CropSquare),
+                    TileOption(WatermarkMask.GLYPHS, stringResource(R.string.watermark_mask_glyphs), Icons.Rounded.TextFields),
+                ),
+                selected = watermark.mask,
+                onSelect = { mask -> onChange(null) { it?.copy(mask = mask) } },
+                enabled = enabled,
+            )
+            PanelHint(stringResource(R.string.watermark_mask_note))
             AnimatedVisibility(
                 visible = ai,
                 enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),

@@ -283,8 +283,20 @@ class EraseEngine(
         internal val weights: FloatArray,
     )
 
-    /** The patch [box] needs in a [width] x [height] frame: the same square and the same fade a still would get. */
-    fun patchFor(box: InpaintArea.Box, width: Int, height: Int): Patch {
+    /**
+     * The patch [box] needs in a [width] x [height] frame: the same square and the same fade a
+     * still would get.
+     *
+     * [letters], when given, is the model's own square with true where the mark is (see
+     * GlyphMask): then only those pixels are filled and the rest of the box keeps the picture
+     * it had. Null fills the whole box, which is the answer that cannot guess wrong.
+     */
+    fun patchFor(
+        box: InpaintArea.Box,
+        width: Int,
+        height: Int,
+        letters: BooleanArray? = null,
+    ): Patch {
         val side = max(width, height)
         val growBy = max(2, side / GROW_PARTS)
         val erasedBox = InpaintArea.Box(
@@ -298,12 +310,26 @@ class EraseEngine(
         // The crop is squeezed to the square, so a pixel of the square covers a
         // block of the frame: what is erased is read at that step.
         val local = BooleanArray(n * n)
-        for (y in 0 until n) {
-            val fy = crop.top + (y * crop.height) / n
-            for (x in 0 until n) {
-                val fx = crop.left + (x * crop.width) / n
-                local[y * n + x] = fx >= erasedBox.left && fx < erasedBox.right &&
-                    fy >= erasedBox.top && fy < erasedBox.bottom
+        if (letters != null && letters.size == n * n) {
+            // The letters are read on the same square, so they map pixel for pixel; the whole
+            // box is kept as the limit they cannot step outside of.
+            for (y in 0 until n) {
+                val fy = crop.top + (y * crop.height) / n
+                for (x in 0 until n) {
+                    val fx = crop.left + (x * crop.width) / n
+                    val inBox = fx >= erasedBox.left && fx < erasedBox.right &&
+                        fy >= erasedBox.top && fy < erasedBox.bottom
+                    local[y * n + x] = inBox && letters[y * n + x]
+                }
+            }
+        } else {
+            for (y in 0 until n) {
+                val fy = crop.top + (y * crop.height) / n
+                for (x in 0 until n) {
+                    val fx = crop.left + (x * crop.width) / n
+                    local[y * n + x] = fx >= erasedBox.left && fx < erasedBox.right &&
+                        fy >= erasedBox.top && fy < erasedBox.bottom
+                }
             }
         }
         val longest = max(crop.width, crop.height)

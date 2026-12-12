@@ -8,6 +8,7 @@ import com.cuscus.ffmpeggui.core.erase.FillPlan
 import com.cuscus.ffmpeggui.core.erase.FillSupport
 import com.cuscus.ffmpeggui.core.model.Effects
 import com.cuscus.ffmpeggui.core.model.Watermark
+import com.cuscus.ffmpeggui.core.model.WatermarkMask
 import com.cuscus.ffmpeggui.core.model.WatermarkMethod
 import com.cuscus.ffmpeggui.core.timeline.Timeline
 import com.cuscus.ffmpeggui.media.WatermarkFrameFill
@@ -90,7 +91,24 @@ class WatermarkAiFill(
         filled.delete()
         // The square the model sees, worked out once: every frame is that patch,
         // not the whole frame, so only what can change is written and read.
-        val patch = eraser.patchFor(box, info.width, info.height)
+        val boxPatch = eraser.patchFor(box, info.width, info.height)
+        // Asked for the letters: they are read from the frames themselves, before any of the
+        // fill runs, and used only when the read was clear. When it is not, the box is filled
+        // and the reason is said out loud, rather than a guess being laid over clean picture.
+        val patch = if (watermark.mask == WatermarkMask.GLYPHS) {
+            val length = probe.durationMs(uri).coerceAtLeast(1L)
+            val times = (0 until 7).map { i -> length * (i * 2 + 1) / 14 }
+            val letters = frameFill.letters(uri, boxPatch.crop, times)
+            if (letters != null && letters.confident) {
+                onNote(letters.note)
+                eraser.patchFor(box, info.width, info.height, letters.mask)
+            } else {
+                onNote(letters?.note ?: "the letters could not be read, so the whole box is filled")
+                boxPatch
+            }
+        } else {
+            boxPatch
+        }
         val result = frameFill.fill(
             sourceUri = uri,
             output = filled,

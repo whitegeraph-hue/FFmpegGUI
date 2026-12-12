@@ -45,6 +45,19 @@ enum class WatermarkMethod {
 }
 
 /**
+ * What inside the watermark box is taken away.
+ *
+ * [BOX] is every pixel in the box: the safe answer, and the one that cannot guess wrong.
+ * [GLYPHS] is only the letters, worked out from the frames themselves (see GlyphMask): it
+ * keeps the background that did not need touching, but it needs motion behind the mark and
+ * it can be wrong, so it is offered as a choice rather than taken on its own.
+ */
+enum class WatermarkMask {
+    BOX,
+    GLYPHS,
+}
+
+/**
  * A box over the whole video where a logo, or any other mark, is taken away,
  * as fractions (0..1) of the frame's width and height: the very box drawn on
  * the preview. It is applied once the frame is the one exported (after the
@@ -61,6 +74,8 @@ data class Watermark(
     val height: Float = DEFAULT_HEIGHT,
     val method: WatermarkMethod = WatermarkMethod.FILL,
     val blurStrength: Float = 0.5f,
+    /** What inside the box is taken away: all of it, or just the letters found in it. */
+    val mask: WatermarkMask = WatermarkMask.BOX,
 ) {
     /**
      * The box kept inside the frame, and never thinner than [MIN_SIDE] of it:

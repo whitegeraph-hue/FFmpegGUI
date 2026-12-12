@@ -112,6 +112,7 @@ object ModelJson {
                 put("height", w.height)
                 put("method", w.method)
                 put("blurStrength", w.blurStrength)
+                put("mask", w.mask)
             }
         }
         put("placement", e.placement) { p ->
@@ -227,6 +228,7 @@ object ModelJson {
                     height = w.float("height", n.height),
                     method = w.enum("method", n.method),
                     blurStrength = w.float("blurStrength", n.blurStrength),
+                    mask = w.enum("mask", n.mask),
                 )
             },
             placement = o.objOrNull("placement", d.placement) { p ->
