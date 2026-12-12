@@ -24,6 +24,8 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.BrandingWatermark
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.FormatColorFill
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,11 +62,19 @@ import kotlin.math.roundToInt
 /** A change of the watermark, as one undo step per [String] key (null: a step of its own). */
 internal typealias WatermarkChange = (String?, (Watermark?) -> Watermark?) -> Unit
 
+/** Where the box lives: on the clip he has selected, or on the whole video. */
+internal enum class WatermarkScope { CLIP, WHOLE }
+
 @Composable
 internal fun WatermarkPanel(
     watermark: Watermark?,
     onChange: WatermarkChange,
     enabled: Boolean,
+    /** Which of the two it is on now. */
+    scope: WatermarkScope,
+    /** The selected clip in words he would use ("0:03 to 0:11"), or null when none is selected. */
+    clipLabel: String?,
+    onScope: (WatermarkScope) -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
     val haptic = LocalHapticFeedback.current
@@ -108,6 +118,38 @@ internal fun WatermarkPanel(
             return@Column
         }
 
+        PanelCard {
+            // Where it lands: the same two shapes the rest of the editor uses for a
+            // choice, the chosen one morphed and filled, so the scope is seen before
+            // it is read.
+            Text(
+                text = stringResource(R.string.watermark_scope_title),
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            OptionTileRow(
+                options = listOf(
+                    TileOption(WatermarkScope.CLIP, stringResource(R.string.watermark_scope_clip), Icons.Rounded.Movie),
+                    TileOption(WatermarkScope.WHOLE, stringResource(R.string.watermark_scope_whole), Icons.Rounded.Public),
+                ),
+                selected = scope,
+                onSelect = { wanted ->
+                    if (wanted != scope) {
+                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        onScope(wanted)
+                    }
+                },
+                enabled = enabled,
+            )
+            PanelHint(
+                when {
+                    scope == WatermarkScope.CLIP && clipLabel != null ->
+                        stringResource(R.string.watermark_scope_clip_note, clipLabel)
+                    scope == WatermarkScope.CLIP -> stringResource(R.string.watermark_scope_pick_clip)
+                    else -> stringResource(R.string.watermark_scope_whole_note)
+                },
+            )
+        }
         PanelCard {
             Text(
                 text = stringResource(R.string.watermark_how),

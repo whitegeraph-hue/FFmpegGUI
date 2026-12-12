@@ -8,6 +8,7 @@ import com.cuscus.ffmpeggui.ui.theme.LocalAppSettings
 import com.cuscus.ffmpeggui.settings.ThemeMode
 import com.cuscus.ffmpeggui.effects.leadMs
 import com.cuscus.ffmpeggui.core.model.VideoHdr
+import com.cuscus.ffmpeggui.core.model.Watermark
 import com.cuscus.ffmpeggui.ui.theme.appColorScheme
 import com.cuscus.ffmpeggui.ui.theme.onBlack
 import android.net.Uri
@@ -2056,13 +2057,41 @@ fun ConfigScreen(
                     available = !useStreamCopy && frameExtractionMode == FrameExtractionMode.DISABLED,
                     enabled = !isManualMode,
                 )
-                EditorTool.WATERMARK -> WatermarkPanel(
+                EditorTool.WATERMARK -> {
                     // The same scope as every other tool: the clip he has selected, or
-                    // the whole video when no clip is.
-                    watermark = scopeEffects.watermark,
-                    onChange = { _, change -> onUpdateEffects(scopeClipId) { it.copy(watermark = change(it.watermark)) } },
-                    enabled = !isManualMode,
-                )
+                    // the whole video when no clip is. Moving between the two moves the
+                    // box, rather than leaving a second one behind.
+                    val onClip = selectedClip?.effects?.watermark != null
+                    val moving = scopeEffects.watermark ?: wholeEffects.watermark
+                    WatermarkPanel(
+                        watermark = scopeEffects.watermark,
+                        onChange = { _, change ->
+                            onUpdateEffects(scopeClipId) { it.copy(watermark = change(it.watermark)) }
+                        },
+                        enabled = !isManualMode,
+                        scope = if (onClip) WatermarkScope.CLIP else WatermarkScope.WHOLE,
+                        clipLabel = selectedClip?.let { clip ->
+                            val start = timeline.startOf(timeline.indexOf(clip.id)).coerceAtLeast(0L)
+                            val end = start + clip.lengthMs
+                            "%d:%02d to %d:%02d".format(
+                                start / 60_000, start / 1000 % 60, end / 60_000, end / 1000 % 60,
+                            )
+                        },
+                        onScope = { wanted ->
+                            val box = moving ?: Watermark()
+                            when (wanted) {
+                                WatermarkScope.CLIP -> selectedClip?.let { clip ->
+                                    onUpdateEffects(clip.id) { it.copy(watermark = box) }
+                                    onUpdateEffects(null) { it.copy(watermark = null) }
+                                }
+                                WatermarkScope.WHOLE -> {
+                                    onUpdateEffects(null) { it.copy(watermark = box) }
+                                    selectedClip?.let { clip -> onUpdateEffects(clip.id) { it.copy(watermark = null) } }
+                                }
+                            }
+                        },
+                    )
+                }
                 EditorTool.HDR -> HdrVideoPanel(
                     hdrLook = wholeEffects.hdrLook,
                     onHdrLook = { look -> onUpdateEffects(null) { it.copy(hdrLook = look) } },

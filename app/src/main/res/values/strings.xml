@@ -282,6 +282,12 @@
     <string name="watermark_empty_hint">Put a box over the logo, then choose how it goes.</string>
     <string name="watermark_add_box">Put a box over the logo</string>
     <string name="watermark_how">How it goes</string>
+    <string name="watermark_scope_title">Where it applies</string>
+    <string name="watermark_scope_clip">This clip</string>
+    <string name="watermark_scope_whole">Whole video</string>
+    <string name="watermark_scope_clip_note">Only %1$s. Every other clip keeps its mark.</string>
+    <string name="watermark_scope_whole_note">Every clip, for the whole video.</string>
+    <string name="watermark_scope_pick_clip">Select a clip on the timeline to take the mark off that one only.</string>
     <string name="watermark_fill">Fill</string>
     <string name="watermark_blur">Blur</string>
     <string name="watermark_strength">Blur strength</string>
