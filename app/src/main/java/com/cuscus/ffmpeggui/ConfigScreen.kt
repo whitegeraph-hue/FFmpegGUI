@@ -516,6 +516,22 @@ fun ConfigScreen(
     LaunchedEffect(dubScopeChoice, selectedIndex) {
         onDubScope(dubScopeChoice, selectedIndex.takeIf { it >= 0 })
     }
+    // The magic eraser on a video clip: a still of the clip to paint on, taken at the playhead
+    // from the clip's own source, and the choice of where the paint goes.
+    var eraseScope by rememberSaveable { mutableStateOf(WatermarkScope.CLIP) }
+    val eraseClipLabel = selectedClip?.let { clip ->
+        val from = timeline.startOf(selectedIndex)
+        "${com.cuscus.ffmpeggui.dub.clockText(from)} to ${com.cuscus.ffmpeggui.dub.clockText(from + clip.lengthMs)}"
+    }
+    val eraseClipFrame by produceState<android.net.Uri?>(initialValue = null, listOf(selectedTool, scopeClipId)) {
+        value = null
+        val clip = selectedClip ?: return@produceState
+        if (selectedTool != EditorTool.OVERLAY_ERASE) return@produceState
+        val source = sources.firstOrNull { it.id == clip.sourceId } ?: return@produceState
+        val playhead = playback.playheadMs.longValue
+        val inside = (playhead - timeline.startOf(selectedIndex)).coerceIn(0L, (clip.lengthMs - 1).coerceAtLeast(0L))
+        value = withContext(Dispatchers.IO) { eraseStill(context, source.uri, clip.startMs + inside) }
+    }
     val scopeEffects = selectedClip?.let { it.effects.at(keyMsOf(it)) } ?: wholeEffects
     // Changes go through the keyframes: what something with keyframes animates is put in the
     // keyframe at the playhead (see Keyframing.kt).
@@ -2131,7 +2147,25 @@ fun ConfigScreen(
                     showZones = hdrZonesShown,
                     onShowZones = { hdrZonesShown = it },
                 )
-                EditorTool.OVERLAY_ERASE -> selectedImage?.let { image ->
+                // A clip selected: the eraser paints on that clip, and the paint goes on it or on
+                // the whole video. A picture selected: the eraser is on the picture, as it was.
+                EditorTool.OVERLAY_ERASE -> selectedClip?.let { clip ->
+                    com.cuscus.ffmpeggui.erase.MagicEraseClipPanel(
+                        erase = clip.effects.clipErase,
+                        frame = eraseClipFrame,
+                        enabled = !isManualMode,
+                        scope = eraseScope,
+                        clipLabel = eraseClipLabel,
+                        onScope = { eraseScope = it },
+                        onChange = { change ->
+                            if (eraseScope == WatermarkScope.CLIP) {
+                                onUpdateEffects(clip.id) { it.copy(clipErase = change) }
+                            } else {
+                                onUpdateEffects(null) { it.copy(clipErase = change) }
+                            }
+                        },
+                    )
+                } ?: selectedImage?.let { image ->
                     val uri = image.uri
                     if (uri != null && !image.isVideo) {
                         com.cuscus.ffmpeggui.erase.MagicEraseContent(uri, enabled = !isManualMode) { erased ->
@@ -3514,3 +3548,25 @@ fun formatTimeMs(ms: Long): String {
  * one (nothing to move on to), and [set], which changes its easing (and drawn curve).
  */
 private class EasingTarget(val keyframe: Keyframe, val last: Boolean, val set: (KeyEasing, EaseCurve?) -> Unit)
+
+/**
+ * The still the magic eraser paints on: the clip's own frame at [atMs], written as a picture
+ * file the mask is made over. The same grab the key and HDR panels use.
+ */
+private fun eraseStill(context: android.content.Context, uri: android.net.Uri, atMs: Long): android.net.Uri? {
+    val frame = try {
+        com.cuscus.ffmpeggui.preview.FrameGrabber(context, uri).use { it.frameAt(atMs) }
+    } catch (e: Exception) {
+        null
+    } ?: return null
+    return try {
+        val folder = java.io.File(context.cacheDir, "erase-still").apply { mkdirs() }
+        val file = java.io.File(folder, "still-" + java.lang.Long.toHexString(System.currentTimeMillis()) + ".png")
+        file.outputStream().use { out -> frame.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out) }
+        android.net.Uri.fromFile(file)
+    } catch (e: Exception) {
+        null
+    } finally {
+        frame.recycle()
+    }
+}
