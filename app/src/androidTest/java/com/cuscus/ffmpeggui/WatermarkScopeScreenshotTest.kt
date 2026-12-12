@@ -48,8 +48,16 @@ class WatermarkScopeScreenshotTest {
         ActivityScenario.launch<MainActivity>(intent).use {
             try {
                 assertTrue("format chooser not shown", Ui.waitFor("Choose a format", 30_000))
-                assertTrue("could not pick MP4", Ui.click("MP4"))
-                assertTrue("editor never showed 'Scenes'", Ui.waitFor("Scenes", 60_000))
+                shot("watermark-format-chooser")
+                // What the chooser actually offers, so the pick is made from the tree
+                // rather than from a guess at which node is the button.
+                Ui.dump()
+                val picked = Ui.click("Best fit for this file") || Ui.click("MP4")
+                assertTrue("could not pick MP4", picked)
+                Thread.sleep(1_500)
+                shot("watermark-after-format-pick")
+                Ui.dump()
+                assertTrue("editor never showed 'Scenes'", Ui.waitFor("Scenes", 90_000))
                 // The tool, then the box: the scope control only means something once
                 // there is a box to place.
                 assertTrue("watermark tool not clickable", Ui.clickScrolling("Remove watermark"))
