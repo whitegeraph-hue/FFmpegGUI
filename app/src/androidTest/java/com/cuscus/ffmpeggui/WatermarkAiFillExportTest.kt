@@ -204,6 +204,37 @@ class WatermarkAiFillExportTest {
 
     }
 
+    @Test
+    fun separatePaintedMasksRemoveOnlyTheirOwnMarksOnAndroid() = runBlocking {
+        val container = AppContainer(context)
+        installEraser(container)
+        val source = File(context.cacheDir, "erase-two-clips-original.mp4")
+        testAssets.open("ci-two-clips.mp4").use { src -> source.outputStream().use { src.copyTo(it) } }
+        val interim = source.copyTo(File(context.cacheDir, "erase-two-clips-interim.mp4"), overwrite = true)
+        val timeline = Timeline(listOf(Clip("one", "source", 0, 2000), Clip("two", "source", 2000, 4000)))
+        fun mask(name: String, mark: IntArray): com.cuscus.ffmpeggui.core.model.ClipErase {
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            android.graphics.Canvas(bitmap).drawRect(mark[0] - 4f, mark[1] - 4f, mark[2] + 4f, mark[3] + 4f,
+                android.graphics.Paint().apply { color = android.graphics.Color.WHITE })
+            val file = File(context.cacheDir, name)
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+            return com.cuscus.ffmpeggui.core.model.ClipErase(file.absolutePath)
+        }
+        val one = checkNotNull(container.watermarkFill.fillMask(interim.absolutePath, mask("erase-one.png", markOne), timeline, onlyClip = "one"))
+        assertEquals("one", one.plan.slots.single().clipId)
+        val firstAfterPass = whiteFraction(interim, 1000, markOne)
+        val secondBeforeOwnPass = whiteFraction(interim, 3000, markTwo)
+        val two = checkNotNull(container.watermarkFill.fillMask(interim.absolutePath, mask("erase-two.png", markTwo), timeline, onlyClip = "two"))
+        assertEquals("two", two.plan.slots.single().clipId)
+        val firstAfterBoth = whiteFraction(interim, 1000, markOne)
+        val secondAfterBoth = whiteFraction(interim, 3000, markTwo)
+        Log.i(TAG, "painted masks: first after own=$firstAfterPass second before own=$secondBeforeOwnPass first final=$firstAfterBoth second final=$secondAfterBoth")
+        keepInMediaStore(interim, "painted-two-clips-after.mp4", "video/mp4")
+        assertTrue("first mark left or second changed in pass 1", firstAfterPass < 0.08f && secondBeforeOwnPass > 0.85f)
+        assertTrue("both marks must be gone after two passes", firstAfterBoth < 0.08f && secondAfterBoth < 0.08f)
+    }
+
     /** The eraser's model (MI-GAN), imported the way the app imports it: through its own store, hash checked. */
     private suspend fun installEraser(container: AppContainer): File {
         val store = container.smartFeatures.eraseStores.getValue(EraseVariant.FAST)
