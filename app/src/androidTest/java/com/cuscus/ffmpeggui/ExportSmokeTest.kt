@@ -91,7 +91,7 @@ class ExportSmokeTest {
 
     @Test
     fun sameFileHasDifferentDetectionsInTwoClips() = runBlocking {
-        val input = File(context.cacheDir, "ci-scoped-analysis.mp4")
+        val input = File(context.cacheDir, "ci-scoped-analysis.mkv")
         testAssets.open(input.name).use { src -> input.outputStream().use { src.copyTo(it) } }
         val source = android.net.Uri.fromFile(input).toString()
         val reader = com.cuscus.ffmpeggui.media.FfmpegEditAnalysis(context, FfmpegKitExecutor())
