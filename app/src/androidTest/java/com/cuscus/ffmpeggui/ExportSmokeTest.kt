@@ -149,12 +149,15 @@ class ExportSmokeTest {
             // favor the same clip count. Capture an error instead of losing later samples.
             val conditions = listOf(1, 2, 3, 4, 8).map { Triple(it, true, false) } +
                 listOf(8, 4, 3, 2, 1).map { Triple(it, false, false) } + listOf(Triple(4, true, true), Triple(4, false, true))
-            for ((count, prewarm, splitInPlace) in conditions) {
+            var testPitchAndEffects = 0
+            for ((count, prewarm, splitInPlace) in conditions + Triple(4, true, false)) {
+                val pitchFx = testPitchAndEffects++ == conditions.size
                 val finishes = java.util.concurrent.CountDownLatch(1)
                 val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
                 main.post {
                     try {
                         val preview = com.cuscus.ffmpeggui.preview.EditorPreviewPlayer(context, prewarmVideo = prewarm)
+                        if (pitchFx) preview.setAudioEffects(listOf(com.cuscus.ffmpeggui.core.audio.AudioStage.Width(0.75f)), 1.2f)
                         val frames = java.util.concurrent.atomic.AtomicInteger()
                         val attached = checkNotNull(surfaceRef.get())
                         preview.videoPlayer.setVideoSurface(attached)
@@ -183,6 +186,7 @@ class ExportSmokeTest {
                             }
                         })
                         val audioUnderruns = mutableListOf<Int>()
+                        var audioInputs = 0
                         var unexplainedJumps = 0
                         player.addListener(object : androidx.media3.common.Player.Listener {
                             override fun onPositionDiscontinuity(oldPosition: androidx.media3.common.Player.PositionInfo,
@@ -195,6 +199,10 @@ class ExportSmokeTest {
                         var decodeOffsetUs = 0L
                         var decodeOffsetFrames = 0
                         preview.videoPlayer.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                            override fun onAudioInputFormatChanged(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                                format: androidx.media3.common.Format, decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?) {
+                                audioInputs++
+                            }
                             override fun onAudioUnderrun(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                                 bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
                                 audioUnderruns += elapsedSinceLastFeedMs.toInt()
@@ -279,9 +287,10 @@ class ExportSmokeTest {
                                         val dropped = (counters?.droppedBufferCount ?: 0) - droppedBaseline
                                         val offsetUs = counters?.totalVideoFrameProcessingOffsetUs ?: decodeOffsetUs
                                         val offsetFrames = counters?.videoFrameProcessingOffsetCount ?: decodeOffsetFrames
-                                        android.util.Log.i("CI-A11Y", "PREVIEW clips=$count prewarm=$prewarm inplace=$splitInPlace fps=25 prepareMs=${if (started == 0L) -1L else started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$scheduled rendered=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()} decoderInitMs=$decoderInitMs offsetUs=$offsetUs offsetFrames=$offsetFrames seeks=$seeks rateChanges=$rateChanges underruns=${audioUnderruns.size} underrunGapMs=$audioUnderruns unexplainedJumps=$unexplainedJumps states=$states error=$error")
+                                        android.util.Log.i("CI-A11Y", "PREVIEW clips=$count prewarm=$prewarm inplace=$splitInPlace fps=25 prepareMs=${if (started == 0L) -1L else started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$scheduled rendered=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()} decoderInitMs=$decoderInitMs offsetUs=$offsetUs offsetFrames=$offsetFrames seeks=$seeks rateChanges=$rateChanges underruns=${audioUnderruns.size} underrunGapMs=$audioUnderruns unexplainedJumps=$unexplainedJumps audioInputs=$audioInputs pitchFx=$pitchFx effectivePitch=${player.playbackParameters.pitch} states=$states error=$error")
                                         if (!splitInPlace && count in 3..4) {
-                                            check(error == null && scheduled > 50 && snapshot.outputMs >= 3500 && unexplainedJumps == 0) {
+                                            check(error == null && scheduled > 50 && snapshot.outputMs >= 3500 && unexplainedJumps == 0 && audioInputs > 0 &&
+                                                (!pitchFx || player.playbackParameters.pitch > 1.1f)) {
                                                 "short audio-backed preview failed: frames=$scheduled position=${snapshot.outputMs} jumps=$unexplainedJumps error=$error"
                                             }
                                         }
