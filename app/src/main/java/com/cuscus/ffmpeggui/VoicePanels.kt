@@ -112,6 +112,7 @@ class VoiceEditing(
     val stems: Map<String, Uri> = emptyMap(),
     /** Spleeter's five stems are on the phone: the music can be split into its instruments. */
     val instrumentsReady: Boolean = false,
+    val instrumentsInstall: com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi? = null,
     /** The stems kept as tracks of their own, by source id. */
     val tracks: Map<String, Set<StemKind>> = emptyMap(),
     /**

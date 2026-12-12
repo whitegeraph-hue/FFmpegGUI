@@ -406,6 +406,11 @@ class MainActivity : ComponentActivity() {
                         status = voiceStatus,
                         stems = voiceStems,
                         instrumentsReady = instrumentsModel is SpeechModelStore.State.Ready,
+                        instrumentsInstall = remember(smartModels) {
+                            val model = com.cuscus.ffmpeggui.voice.StemModels.INSTRUMENTS
+                            com.cuscus.ffmpeggui.speech.ModelInstalls.files(modelContext,
+                                modelContext.getString(R.string.work_model_voice_title, model.name), model, smartModels.instrumentsStore)
+                        },
                         tracks = stemTracks,
                         onPlaceTracks = vm::placeStemTracks,
                         soundOnly = remember(s.sources) { s.sources.filter { it.info?.isVideo == false }.map { it.id }.toSet() },
