@@ -312,8 +312,11 @@ class ExportSmokeTest {
             val controls = listOf(
                 Triple("stock", 1, true), Triple("stock", 2, true), Triple("stock", 3, true),
                 Triple("stock", 4, true), Triple("stock", 4, false), Triple("stock-long", 2, true),
-                Triple("editor-sink", 3, true), Triple("editor-sink", 4, true), Triple("editor-sink", 4, false),
+                Triple("editor-sink", 1, true), Triple("editor-sink", 2, true), Triple("editor-sink", 3, true), Triple("editor-sink", 4, true), Triple("editor-sink", 4, false),
                 Triple("editor-sink-initial-seek", 4, true),
+                Triple("hardware-params-only", 4, true), Triple("processor-only", 4, true),
+                Triple("both-no-tap", 4, true), Triple("both-short-buffer", 4, true),
+                Triple("audio-bypass-reference", 4, true),
             )
             for ((kind, count, audio) in controls) {
                 val done = java.util.concurrent.CountDownLatch(1)
@@ -322,6 +325,24 @@ class ExportSmokeTest {
                     var wrapper: com.cuscus.ffmpeggui.preview.EditorPreviewPlayer? = null
                     val exo = when (kind) {
                         "stock", "stock-long" -> androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
+                        "hardware-params-only", "processor-only", "both-no-tap", "both-short-buffer", "audio-bypass-reference" -> {
+                            val renderer = object : androidx.media3.exoplayer.DefaultRenderersFactory(context) {
+                                override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean,
+                                    enableAudioOutputPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink {
+                                    val builder = androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                                        .setEnableFloatOutput(false)
+                                        .setEnableAudioOutputPlaybackParameters(kind in setOf("hardware-params-only", "both-no-tap", "both-short-buffer"))
+                                    if (kind in setOf("processor-only", "both-no-tap", "both-short-buffer")) {
+                                        builder.setAudioProcessors(arrayOf(com.cuscus.ffmpeggui.preview.AudioEffectsProcessor({ emptyList() }, null)))
+                                    }
+                                    if (kind == "both-short-buffer") {
+                                        builder.setAudioTrackBufferSizeProvider { minBuffer, _, _, _, _, _, _ -> minBuffer }
+                                    }
+                                    return builder.build()
+                                }
+                            }
+                            androidx.media3.exoplayer.ExoPlayer.Builder(context, renderer).build()
+                        }
                         else -> com.cuscus.ffmpeggui.preview.EditorPreviewPlayer(context, prewarmVideo = false).also { wrapper = it }.videoPlayer
                     }
                     try {
