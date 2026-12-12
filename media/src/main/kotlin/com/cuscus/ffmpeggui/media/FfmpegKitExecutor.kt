@@ -57,9 +57,17 @@ class FfmpegKitExecutor : FfmpegExecutor {
 /**
  * Path FFmpeg can open to read [uri] in place, without copying it first.
  * Returns null when the provider behind the URI cannot hand out a file descriptor.
+ *
+ * A file the app wrote itself is handed over as it is. A SAF handle
+ * ([FFmpegKitConfig.getSafParameterForRead]) is registered for a single use
+ * unless reusable handles are turned on, and FFmpegKit takes the registration
+ * away when the session that used it closes: a job that runs two commands over
+ * the same file - the AI fill takes the frames out and then puts them back -
+ * found the second command looking at a handle that no longer existed
+ * ("SAF id 1 not found"). The app's own files need no handle at all.
  */
 internal fun ffmpegReadablePath(context: Context, uri: Uri): String? = try {
-    FFmpegKitConfig.getSafParameterForRead(context, uri)
+    if (uri.scheme == "file") uri.path else FFmpegKitConfig.getSafParameterForRead(context, uri)
 } catch (e: Exception) {
     null
 }
