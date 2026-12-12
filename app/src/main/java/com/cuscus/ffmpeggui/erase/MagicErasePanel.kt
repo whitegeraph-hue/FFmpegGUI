@@ -94,8 +94,6 @@ import com.cuscus.ffmpeggui.core.model.WatermarkMethod
 import com.cuscus.ffmpeggui.cutout.MaskRefiner
 import com.cuscus.ffmpeggui.cutout.RefineEngine
 import com.cuscus.ffmpeggui.hdr.HdrSources
-import com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress
-import com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi
 import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
 import com.cuscus.ffmpeggui.ui.expressive.OptionTile
 import com.cuscus.ffmpeggui.ui.expressive.OptionTileRow
@@ -122,11 +120,6 @@ class MagicEraseUi(
     val onStop: () -> Unit,
     val onDismiss: () -> Unit,
     val onOpenSmartFeatures: () -> Unit,
-    /**
-     * The model coming down from inside the app, with its bytes counted; null when
-     * the panel is to send him to Smart features instead.
-     */
-    val install: ModelInstallUi? = null,
 )
 
 internal val LocalMagicErase = staticCompositionLocalOf<MagicEraseUi?> { null }
@@ -203,17 +196,11 @@ fun MagicEraseContent(uri: Uri, enabled: Boolean, onReplace: (Uri) -> Unit) {
 
         if (!modelReady) {
             modelChoice()
-            val install = ui.install
-            if (install != null) {
-                // It comes down here, with the bytes counted, rather than being fetched in a browser.
-                ModelInstallProgress(install, enabled = enabled)
-            } else {
-                PanelHint(stringResource(R.string.erase_needs_model))
-                FilledTonalButton(onClick = ui.onOpenSmartFeatures, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.erase_get_model))
-                }
+            PanelHint(stringResource(R.string.erase_needs_model))
+            FilledTonalButton(onClick = ui.onOpenSmartFeatures, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.erase_get_model))
             }
             return@Column
         }
@@ -516,7 +503,11 @@ internal fun MagicEraseClipPanel(
     /** A still of the clip to paint on (the editor takes one at the playhead); null while it is not there. */
     frame: Uri?,
     enabled: Boolean,
-    installs: Map<EraseVariant, ModelInstallUi> = emptyMap(),
+    /** Which of the two it is on now: the clip he selected, or the whole video. */
+    scope: WatermarkScope,
+    /** The selected clip in words he would use ("0:03 to 0:11"), or null when none is selected. */
+    clipLabel: String?,
+    onScope: (WatermarkScope) -> Unit,
     /** The mask painted for the clip, or null when it does nothing to it. */
     onChange: (ClipErase?) -> Unit,
 ) {
@@ -541,6 +532,47 @@ internal fun MagicEraseClipPanel(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        // Where it applies, before anything is painted: the same two shapes the rest of
+        // the editor uses for a choice.
+        PanelCard {
+            Text(
+                text = stringResource(R.string.watermark_scope_title),
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = scheme.onSurface,
+            )
+            Row(
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+            ) {
+                val choices = listOf(
+                    Triple(WatermarkScope.CLIP, stringResource(R.string.watermark_scope_clip), Icons.Rounded.Movie),
+                    Triple(WatermarkScope.WHOLE, stringResource(R.string.watermark_scope_whole), Icons.Rounded.Public),
+                )
+                choices.forEachIndexed { index, (value, label, icon) ->
+                    OptionTile(
+                        label = label,
+                        selected = value == scope,
+                        onClick = {
+                            if (value != scope) {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                onScope(value)
+                            }
+                        },
+                        icon = icon,
+                        chosenShape = if (index == 0) MaterialShapes.Cookie9Sided else MaterialShapes.Sunny,
+                        enabled = enabled,
+                        badgeSize = 76.dp,
+                    )
+                }
+            }
+            when {
+                scope == WatermarkScope.CLIP && clipLabel != null ->
+                    PanelHint(stringResource(R.string.erase_scope_clip, clipLabel))
+                scope == WatermarkScope.CLIP -> PanelHint(stringResource(R.string.erase_scope_pick_clip))
+                else -> PanelHint(stringResource(R.string.watermark_scope_whole_note))
+            }
+        }
+
         PanelCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -568,10 +600,6 @@ internal fun MagicEraseClipPanel(
                 Icon(Icons.Rounded.Brush, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(stringResource(R.string.erase_paint), style = MaterialTheme.typography.labelLargeEmphasized)
-            }
-            val variant = if (erase?.method == WatermarkMethod.AI_BEST) EraseVariant.PRECISE else EraseVariant.FAST
-            if (ui?.ready?.get(variant) != true) installs[variant]?.let {
-                ModelInstallProgress(it, enabled = enabled)
             }
             if (erase != null) {
                 // How it is filled in, once there is something to fill: the same two models

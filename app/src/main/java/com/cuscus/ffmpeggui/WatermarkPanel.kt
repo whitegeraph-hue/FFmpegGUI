@@ -15,17 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -82,76 +71,16 @@ internal typealias WatermarkChange = (String?, (Watermark?) -> Watermark?) -> Un
 /** Where the box lives: on the clip he has selected, or on the whole video. */
 internal enum class WatermarkScope { CLIP, WHOLE }
 
-/**
- * Which part of the video a tool applies to, named the way the rest of the editor names it:
- * "Whole video" first, then one chip per clip, scrolling when there are more than fit. [selected]
- * is the clip's id, or null for the whole video.
- */
-@Composable
-internal fun ScopeChipRow(
-    clips: List<Pair<String, String>>,
-    selected: String?,
-    enabled: Boolean,
-    onSelect: (String?) -> Unit,
-) {
-    val haptic = LocalHapticFeedback.current
-    val state = rememberLazyListState()
-    val choiceIndex = clips.indexOfFirst { it.first == selected } + 1
-    LaunchedEffect(choiceIndex) {
-        val visible = state.layoutInfo.visibleItemsInfo
-        if (choiceIndex > 0 && visible.none { it.index == choiceIndex &&
-                    it.offset >= state.layoutInfo.viewportStartOffset &&
-                    it.offset + it.size <= state.layoutInfo.viewportEndOffset }) {
-            state.scrollToItem(choiceIndex)
-        } else if (choiceIndex == 0) {
-            state.scrollToItem(0)
-        }
-    }
-    LazyRow(
-        state = state,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().selectableGroup(),
-    ) {
-        item {
-            ScopePill(stringResource(R.string.scope_whole), selected == null, enabled) {
-                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                onSelect(null)
-            }
-        }
-        items(clips, key = { it.first }) { (id, label) ->
-            ScopePill(label, selected == id, enabled) {
-                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                onSelect(id)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScopePill(label: String, selected: Boolean, enabled: Boolean, onSelect: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.heightIn(min = 40.dp).selectable(selected, enabled = enabled,
-            role = Role.RadioButton, onClick = onSelect),
-    ) {
-        Text(label, maxLines = 1,
-            style = MaterialTheme.typography.labelMediumEmphasized,
-            color = if (selected) colors.onPrimaryContainer else colors.onSurface,
-            modifier = Modifier.clip(CircleShape)
-                .background(if (selected) colors.primaryContainer else colors.surfaceContainerHighest)
-                .padding(horizontal = 10.dp, vertical = 3.dp),
-        )
-    }
-}
-
 @Composable
 internal fun WatermarkPanel(
     watermark: Watermark?,
     onChange: WatermarkChange,
     enabled: Boolean,
-    installs: Map<com.cuscus.ffmpeggui.erase.EraseVariant, com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi> = emptyMap(),
+    /** Which of the two it is on now. */
+    scope: WatermarkScope,
+    /** The selected clip in words he would use ("0:03 to 0:11"), or null when none is selected. */
+    clipLabel: String?,
+    onScope: (WatermarkScope) -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
     val haptic = LocalHapticFeedback.current
@@ -159,6 +88,53 @@ internal fun WatermarkPanel(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
     ) {
+        // Where it lands: the same two shapes the rest of the editor uses for a
+        // choice, the chosen one morphed and filled, so the scope is seen before
+        // it is read. Shown before a box exists, because where it applies is the
+        // first thing to settle.
+        PanelCard {
+            Text(
+                text = stringResource(R.string.watermark_scope_title),
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            // Two big badges across the card rather than two small ones at its
+            // edge: the chosen one is unmistakable at a glance, and the row reads as
+            // a choice rather than as a list.
+            Row(
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+            ) {
+                val choices = listOf(
+                    Triple(WatermarkScope.CLIP, stringResource(R.string.watermark_scope_clip), Icons.Rounded.Movie),
+                    Triple(WatermarkScope.WHOLE, stringResource(R.string.watermark_scope_whole), Icons.Rounded.Public),
+                )
+                choices.forEachIndexed { index, (value, label, icon) ->
+                    OptionTile(
+                        label = label,
+                        selected = value == scope,
+                        onClick = {
+                            if (value != scope) {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                onScope(value)
+                            }
+                        },
+                        icon = icon,
+                        chosenShape = if (index == 0) MaterialShapes.Cookie9Sided else MaterialShapes.Sunny,
+                        enabled = enabled,
+                        badgeSize = 76.dp,
+                    )
+                }
+            }
+            PanelHint(
+                when {
+                    scope == WatermarkScope.CLIP && clipLabel != null ->
+                        stringResource(R.string.watermark_scope_clip_note, clipLabel)
+                    scope == WatermarkScope.CLIP -> stringResource(R.string.watermark_scope_pick_clip)
+                    else -> stringResource(R.string.watermark_scope_whole_note)
+                },
+            )
+        }
         if (watermark == null) {
             PanelCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -220,41 +196,35 @@ internal fun WatermarkPanel(
                 },
                 enabled = enabled,
             )
-            // What inside the box goes: only the AI fill can take the letters and nothing else,
-            // so with Fill or Blur chosen this is not on screen at all rather than offering a
-            // choice that would do nothing. The box is the default because it cannot guess wrong.
-            AnimatedVisibility(
-                visible = ai,
-                enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
-                exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = stringResource(R.string.watermark_mask_title),
-                        style = MaterialTheme.typography.titleSmallEmphasized,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    OptionTileRow(
-                        options = listOf(
-                            TileOption(WatermarkMask.AUTO, stringResource(R.string.watermark_mask_auto), Icons.Rounded.AutoFixHigh),
-                            TileOption(WatermarkMask.BOX, stringResource(R.string.watermark_mask_box), Icons.Rounded.CropSquare),
-                            TileOption(WatermarkMask.GLYPHS, stringResource(R.string.watermark_mask_glyphs), Icons.Rounded.TextFields),
-                        ),
-                        selected = watermark.mask,
-                        onSelect = { mask -> onChange(null) { it?.copy(mask = mask) } },
-                        enabled = enabled,
-                    )
-                    PanelHint(
-                        stringResource(
-                            when (watermark.mask) {
-                                WatermarkMask.AUTO -> R.string.watermark_mask_note
-                                WatermarkMask.BOX -> R.string.watermark_mask_box_note
-                                WatermarkMask.GLYPHS -> R.string.watermark_mask_glyphs_note
-                            },
-                        ),
-                    )
-                }
-            }
+            // What inside the box goes. The box is the default because it cannot guess wrong;
+            // the letters keep the background that did not need touching, and are only used
+            // when the fill finds them clearly in the frames, otherwise the box is filled and
+            // the fill says why.
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = stringResource(R.string.watermark_mask_title),
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            OptionTileRow(
+                options = listOf(
+                    TileOption(WatermarkMask.AUTO, stringResource(R.string.watermark_mask_auto), Icons.Rounded.AutoFixHigh),
+                    TileOption(WatermarkMask.BOX, stringResource(R.string.watermark_mask_box), Icons.Rounded.CropSquare),
+                    TileOption(WatermarkMask.GLYPHS, stringResource(R.string.watermark_mask_glyphs), Icons.Rounded.TextFields),
+                ),
+                selected = watermark.mask,
+                onSelect = { mask -> onChange(null) { it?.copy(mask = mask) } },
+                enabled = enabled,
+            )
+            PanelHint(
+                stringResource(
+                    when (watermark.mask) {
+                        WatermarkMask.AUTO -> R.string.watermark_mask_note
+                        WatermarkMask.BOX -> R.string.watermark_mask_box_note
+                        WatermarkMask.GLYPHS -> R.string.watermark_mask_glyphs_note
+                    },
+                ),
+            )
             AnimatedVisibility(
                 visible = ai,
                 enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
@@ -276,16 +246,6 @@ internal fun WatermarkPanel(
                         onSelect = { method -> onChange(null) { it?.copy(method = method) } },
                         enabled = enabled,
                     )
-                    val variant = if (watermark.method == WatermarkMethod.AI_BEST) {
-                        com.cuscus.ffmpeggui.erase.EraseVariant.PRECISE
-                    } else {
-                        com.cuscus.ffmpeggui.erase.EraseVariant.FAST
-                    }
-                    val ready = com.cuscus.ffmpeggui.erase.LocalMagicErase.current?.ready?.get(variant) == true
-                    if (!ready) installs[variant]?.let {
-                        com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress(it, enabled = enabled && ai)
-                    }
-
                 }
             }
             AnimatedVisibility(
