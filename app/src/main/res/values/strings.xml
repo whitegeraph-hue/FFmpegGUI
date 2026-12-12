@@ -305,6 +305,8 @@
     <string name="error_ai_model_missing">The AI fill needs the magic eraser\'s model, and it is not on this phone yet. Open the magic eraser and import it once, then export again. Nothing was rendered, so nothing was lost.</string>
     <string name="error_ai_not_enough_memory">The AI fill needs more free memory than the phone had just then. Close a few apps and try again, or pick MI-GAN, which needs much less.</string>
     <string name="error_ai_fill_failed">The AI fill could not be applied to %1$s, so nothing was kept. Try again, or use Fill or Blur.</string>
+    <string name="dub_scope_clip">Only %1$s. The rest of the video keeps its own voice.</string>
+    <string name="dub_scope_pick_clip">Select a clip on the timeline to dub that one only.</string>
     <string name="watermark_mask_title">What goes</string>
     <string name="watermark_mask_box">The whole box</string>
     <string name="watermark_mask_glyphs">Just the letters</string>
