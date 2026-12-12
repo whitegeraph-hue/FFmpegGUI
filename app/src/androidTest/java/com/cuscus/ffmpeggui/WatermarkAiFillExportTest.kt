@@ -149,13 +149,23 @@ class WatermarkAiFillExportTest {
         val markTwoChange = meanAbsDiff(rendered, filledFile, 3_000, markTwo)
         val markOneChange = meanAbsDiff(rendered, filledFile, 1_000, markOne)
 
-        Log.i(TAG, "numbers: frames walked $framesSaid, filled $framesFilled, one model run each; " +
-            "wall ${wallMs}ms, ${if (framesFilled > 0) wallMs / framesFilled else 0}ms a frame; " +
-            "plan says '${plan.words}' (estimate ${plan.slots.sumOf { it.fill.estimateMillis }}ms)")
-        Log.i(TAG, "pixels: mark one before ${pct(beforeMarkOne)} after ${pct(afterMarkOne)}; " +
-            "mark two before ${pct(beforeMarkTwo)} after ${pct(afterMarkTwo)}")
-        Log.i(TAG, "changes: whole first clip ${clipOneChange.toString().take(5)} mean levels, " +
-            "its mark ${markOneChange.toString().take(5)}, the second clip's mark ${markTwoChange.toString().take(5)}")
+        val kept = context.getExternalFilesDir(null)
+        val lines = listOf(
+            "model: ${model.name}, ${model.length()} bytes, imported by the app's own store",
+            "frames: $framesSaid walked, $framesFilled filled (the second clip's own), one model run each",
+            "time: ${wallMs}ms for the fill, ${if (framesFilled > 0) wallMs / framesFilled else 0}ms a frame",
+            "plan: '${plan.words}', estimate ${plan.slots.sumOf { it.fill.estimateMillis }}ms, " +
+                "${plan.stillCount} still, ${plan.frameByFrameCount} frame by frame, ${plan.fellBackCount} fell back",
+            "pixels: mark one before ${pct(beforeMarkOne)} after ${pct(afterMarkOne)}; " +
+                "mark two before ${pct(beforeMarkTwo)} after ${pct(afterMarkTwo)}",
+            "changes: whole first clip ${clipOneChange.toString().take(5)}, its mark ${markOneChange.toString().take(5)}, " +
+                "the second clip's mark ${markTwoChange.toString().take(5)}",
+        )
+        lines.forEach { Log.i(TAG, it) }
+        if (kept != null) {
+            kept.mkdirs()
+            File(kept, "numbers.txt").writeText(lines.joinToString("\n", postfix = "\n"))
+        }
 
         assertTrue("the first clip's mark was not there to begin with ($beforeMarkOne)", beforeMarkOne > 0.9f)
         assertTrue("the second clip's mark was not there to begin with ($beforeMarkTwo)", beforeMarkTwo > 0.9f)
@@ -178,7 +188,6 @@ class WatermarkAiFillExportTest {
         }
 
         // Kept where the CI can pull them, both files: the render and what the fill made of it.
-        val kept = context.getExternalFilesDir(null)
         if (kept != null) {
             kept.mkdirs()
             rendered.copyTo(File(kept, "two-clips-before.mp4"), overwrite = true)

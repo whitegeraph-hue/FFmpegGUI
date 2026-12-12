@@ -105,14 +105,6 @@ jobs:
       - name: Fetch the pinned FFmpeg runtime
         run: bash scripts/fetch-ffmpeg-kit-next.sh
 
-      # The eraser's model: exactly the file the app pins (EraseModel.MIGAN_FILE),
-      # so the test imports a real model through the app's own hash check.
-      - name: Fetch MI-GAN, checked against the app's pin
-        run: |
-          curl -fL --retry 3 -o "$RUNNER_TEMP/migan_pipeline_v2.onnx" \
-            "https://huggingface.co/andraniksargsyan/migan/resolve/main/migan_pipeline_v2.onnx?download=true"
-          echo "6f1f3530a1a2324b19752018ce756088b07973cda8d7d890034ace5c8a48c40b  $RUNNER_TEMP/migan_pipeline_v2.onnx" | sha256sum -c -
-
       - name: Build the app and the on-device tests
         run: |
           for attempt in 1 2 3; do
@@ -137,11 +129,12 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-linux-hw-accel: false
-          # One line: the runner runs each line in its own shell. The model goes
-          # where the app's own external files live, so the test imports it the
-          # way the settings screen does; if the push fails the test fetches it
-          # itself. Both videos and the numbers come back in the artifact.
-          script: adb push "$RUNNER_TEMP/migan_pipeline_v2.onnx" /sdcard/Android/data/com.cuscus.ffmpeggui.debug/files/migan_pipeline_v2.onnx || echo "the model was not pushed; the test will fetch it"; ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cuscus.ffmpeggui.WatermarkAiFillExportTest --stacktrace; rc=$?; mkdir -p ci-fill; adb pull /sdcard/Android/data/com.cuscus.ffmpeggui.debug/files/ ci-fill/ || echo "nothing pulled"; adb logcat -d -s WM-AIFILL > ci-fill/numbers.txt; exit $rc
+          # One line: the runner runs each line in its own shell. The test fetches the
+          # eraser's model the way the settings screen does (the app's own download,
+          # hash checked against its pin): a pushed file cannot land in the app's own
+          # folder on API 34, the sandbox refuses to create it. Both videos and the
+          # numbers come back in the artifact, out of the app's external files.
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cuscus.ffmpeggui.WatermarkAiFillExportTest --stacktrace; rc=$?; mkdir -p ci-fill; adb pull /sdcard/Android/data/com.cuscus.ffmpeggui.debug/files/ ci-fill/ || echo "nothing pulled"; adb logcat -d -s WM-AIFILL > ci-fill/logcat.txt; exit $rc
 
       - uses: actions/upload-artifact@v4
         if: always()
