@@ -286,6 +286,75 @@ class ExportSmokeTest {
         }
     }
 
+    @Test
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun isolateShortClipStallWithoutTheEditorClock() {
+        val input = File(context.cacheDir, "ci-preview-controls.mp4")
+        testAssets.open("ci-test-video.mp4").use { src -> input.outputStream().use { src.copyTo(it) } }
+        val uri = android.net.Uri.fromFile(input)
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val ready = java.util.concurrent.CountDownLatch(1)
+        val viewRef = java.util.concurrent.atomic.AtomicReference<android.view.SurfaceView>()
+        androidx.test.core.app.ActivityScenario.launch(androidx.activity.ComponentActivity::class.java).use { activity ->
+            activity.onActivity { host ->
+                val view = android.view.SurfaceView(host)
+                viewRef.set(view)
+                view.holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: android.view.SurfaceHolder) { ready.countDown() }
+                    override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+                    override fun surfaceDestroyed(holder: android.view.SurfaceHolder) = Unit
+                })
+                host.setContentView(view)
+            }
+            assertTrue("control surface not ready", ready.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            // 2 seconds per clip; the short single item isolates duration from playlist length.
+            // The custom sink with no editor tick isolates the audio path from editor transport.
+            val controls = listOf(
+                Triple("stock", 1, true), Triple("stock", 4, true), Triple("stock", 4, false),
+                Triple("editor-sink", 4, true), Triple("editor-sink", 4, false),
+                Triple("editor-sink-initial-seek", 4, true),
+            )
+            for ((kind, count, audio) in controls) {
+                val done = java.util.concurrent.CountDownLatch(1)
+                val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
+                main.post {
+                    var wrapper: com.cuscus.ffmpeggui.preview.EditorPreviewPlayer? = null
+                    val exo = when (kind) {
+                        "stock" -> androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
+                        else -> com.cuscus.ffmpeggui.preview.EditorPreviewPlayer(context, prewarmVideo = false).also { wrapper = it }.videoPlayer
+                    }
+                    try {
+                        val view = checkNotNull(viewRef.get())
+                        exo.setVideoSurfaceView(view)
+                        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, !audio).build()
+                        val frames = java.util.concurrent.atomic.AtomicInteger()
+                        exo.setVideoFrameMetadataListener { _, _, _, _ -> frames.incrementAndGet() }
+                        val periods = (0 until count).map { i -> androidx.media3.common.MediaItem.Builder().setUri(uri)
+                            .setClippingConfiguration(androidx.media3.common.MediaItem.ClippingConfiguration.Builder()
+                                .setStartPositionMs(2000L * i).setEndPositionMs(2000L * (i + 1)).build()).build() }
+                        exo.setMediaItems(periods)
+                        exo.prepare()
+                        if (kind == "editor-sink-initial-seek") exo.seekTo(0, 0L)
+                        exo.play()
+                        val start = android.os.SystemClock.elapsedRealtime()
+                        main.postDelayed({
+                            try {
+                                val wall = android.os.SystemClock.elapsedRealtime() - start
+                                android.util.Log.i("CI-A11Y", "PREVIEW_CONTROL kind=$kind clips=$count audio=$audio wall=$wall item=${exo.currentMediaItemIndex} pos=${exo.currentPosition} buffered=${exo.bufferedPosition} state=${exo.playbackState} isPlaying=${exo.isPlaying} frames=${frames.get()} error=${exo.playerError?.errorCodeName}")
+                            } catch (e: Throwable) { failure.set(e) }
+                            finally { wrapper?.release() ?: exo.release(); done.countDown() }
+                        }, 4200L)
+                    } catch (e: Throwable) {
+                        failure.set(e); wrapper?.release() ?: exo.release(); done.countDown()
+                    }
+                }
+                assertTrue("control timed out ($kind/$count/$audio)", done.await(12, java.util.concurrent.TimeUnit.SECONDS))
+                failure.get()?.let { throw it }
+            }
+        }
+    }
+
     private fun channelAverages(frame: Bitmap?): Pair<Float, Float> {
         requireNotNull(frame) { "no frame at the requested time" }
         val pixels = IntArray(frame.width * frame.height)
