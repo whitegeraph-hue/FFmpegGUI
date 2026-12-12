@@ -84,7 +84,9 @@ class WatermarkScopeScreenshotTest {
                 // whether the editor took the selection or Compose kept quiet is still open.
                 // What is asserted here is what the change is for: a clip is a node of its own,
                 // it says which clip it is, and it can be pointed at.
-                Log.i("CI-A11Y", "clip node selected flag after the tap: " + Ui.selected("Clip 1 of"))
+                val selectedNow = Ui.selected("Clip 1 of")
+                Log.i("CI-A11Y", "clip node selected flag after the tap: $selectedNow")
+                assertTrue("the tap did not leave the clip selected in the accessibility tree", selectedNow == true)
                 shot("timeline-clip-node")
                 // The clip was picked by its own node above; the blind tap on the file's name
                 // that used to do it is gone (it could just as easily clear the selection).

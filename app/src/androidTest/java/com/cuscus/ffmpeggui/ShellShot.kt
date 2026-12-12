@@ -71,8 +71,17 @@ object Ui {
             ?: nodes.firstOrNull { label(it).contains(text, ignoreCase = true) }
     }
 
-    /** Whether the node showing [text] says it is selected; null when there is no such node. */
-    fun selected(text: String): Boolean? = find(text)?.isSelected
+    /**
+     * Whether the node showing [text] says it is selected; null when there is no such node.
+     *
+     * Any of them saying so counts: the same node is reported from more than one window, and a
+     * stale copy can keep its old flag, which reads as "not selected" while the live one is.
+     */
+    fun selected(text: String): Boolean? {
+        val nodes = all().filter { label(it).contains(text, ignoreCase = true) }
+        if (nodes.isEmpty()) return null
+        return nodes.any { it.isSelected }
+    }
 
     /**
      * A real finger on the node showing [text]: a tap at the middle of its bounds,
