@@ -93,6 +93,12 @@ data class Effects(
      * its canvas, so the box is where it is seen.
      */
     val watermark: Watermark? = null,
+
+    /** What the magic eraser fills in on this clip, or null when it does nothing to it. */
+    val clipErase: ClipErase? = null,
+
+    /** A dub made for this clip, laid over its own stretch, or null when it is not dubbed. */
+    val clipDub: ClipDub? = null,
 ) {
     /** True when the picture is enlarged at some moment (by [zoom] or by keyframes). */
     val reframes: Boolean

@@ -13,6 +13,8 @@ import com.cuscus.ffmpeggui.core.model.Compressor
 import com.cuscus.ffmpeggui.core.model.CropRect
 import com.cuscus.ffmpeggui.core.model.OverlayLook
 import com.cuscus.ffmpeggui.core.model.Echo
+import com.cuscus.ffmpeggui.core.model.ClipDub
+import com.cuscus.ffmpeggui.core.model.ClipErase
 import com.cuscus.ffmpeggui.core.model.Effects
 import com.cuscus.ffmpeggui.core.model.GifSettings
 import com.cuscus.ffmpeggui.core.model.ImageBorder
@@ -60,6 +62,7 @@ import com.cuscus.ffmpeggui.core.model.Transition
 import com.cuscus.ffmpeggui.core.model.TransitionKind
 import com.cuscus.ffmpeggui.core.model.VideoPlacement
 import com.cuscus.ffmpeggui.core.model.Watermark
+import com.cuscus.ffmpeggui.core.model.WatermarkMethod
 import com.cuscus.ffmpeggui.core.timeline.Clip
 import com.cuscus.ffmpeggui.core.timeline.SoundSpan
 import com.cuscus.ffmpeggui.core.timeline.Timeline
@@ -114,6 +117,21 @@ object ModelJson {
                 put("height", w.height)
                 put("method", w.method)
                 put("blurStrength", w.blurStrength)
+                put("mask", w.mask)
+            }
+        }
+        put("clipErase", e.clipErase) { clip ->
+            jsonObject {
+                put("mask", clip.mask)
+                put("method", clip.method)
+            }
+        }
+        put("clipDub", e.clipDub) { dub ->
+            jsonObject {
+                put("file", dub.file)
+                put("startMs", dub.startMs)
+                put("lengthMs", dub.lengthMs)
+                put("lines", dub.lines)
             }
         }
         put("placement", e.placement) { p ->
@@ -231,6 +249,21 @@ object ModelJson {
                     height = w.float("height", n.height),
                     method = w.enum("method", n.method),
                     blurStrength = w.float("blurStrength", n.blurStrength),
+                    mask = w.enum("mask", n.mask),
+                )
+            },
+            clipErase = o.objOrNull("clipErase", d.clipErase) { e ->
+                ClipErase(
+                    mask = e.string("mask", ""),
+                    method = e.enum("method", WatermarkMethod.AI_FAST),
+                )
+            },
+            clipDub = o.objOrNull("clipDub", d.clipDub) { dub ->
+                ClipDub(
+                    file = dub.string("file", ""),
+                    startMs = dub.long("startMs", 0L),
+                    lengthMs = dub.long("lengthMs", 0L),
+                    lines = dub.int("lines", 0),
                 )
             },
             placement = o.objOrNull("placement", d.placement) { p ->

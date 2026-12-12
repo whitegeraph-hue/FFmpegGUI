@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import com.cuscus.ffmpeggui.core.erase.InpaintArea
+import com.cuscus.ffmpeggui.core.erase.MaskPatch
 import com.cuscus.ffmpeggui.core.provenance.AiDisclosure
 import com.cuscus.ffmpeggui.core.provenance.PngXmp
 import com.cuscus.ffmpeggui.core.provenance.Xmp
@@ -283,8 +284,20 @@ class EraseEngine(
         internal val weights: FloatArray,
     )
 
-    /** The patch [box] needs in a [width] x [height] frame: the same square and the same fade a still would get. */
-    fun patchFor(box: InpaintArea.Box, width: Int, height: Int): Patch {
+    /**
+     * The patch [box] needs in a [width] x [height] frame: the same square and the same fade a
+     * still would get.
+     *
+     * [letters], when given, is the model's own square with true where the mark is (see
+     * GlyphMask): then only those pixels are filled and the rest of the box keeps the picture
+     * it had. Null fills the whole box, which is the answer that cannot guess wrong.
+     */
+    fun patchFor(
+        box: InpaintArea.Box,
+        width: Int,
+        height: Int,
+        letters: BooleanArray? = null,
+    ): Patch {
         val side = max(width, height)
         val growBy = max(2, side / GROW_PARTS)
         val erasedBox = InpaintArea.Box(
@@ -298,12 +311,26 @@ class EraseEngine(
         // The crop is squeezed to the square, so a pixel of the square covers a
         // block of the frame: what is erased is read at that step.
         val local = BooleanArray(n * n)
-        for (y in 0 until n) {
-            val fy = crop.top + (y * crop.height) / n
-            for (x in 0 until n) {
-                val fx = crop.left + (x * crop.width) / n
-                local[y * n + x] = fx >= erasedBox.left && fx < erasedBox.right &&
-                    fy >= erasedBox.top && fy < erasedBox.bottom
+        if (letters != null && letters.size == n * n) {
+            // The letters are read on the same square, so they map pixel for pixel; the whole
+            // box is kept as the limit they cannot step outside of.
+            for (y in 0 until n) {
+                val fy = crop.top + (y * crop.height) / n
+                for (x in 0 until n) {
+                    val fx = crop.left + (x * crop.width) / n
+                    val inBox = fx >= erasedBox.left && fx < erasedBox.right &&
+                        fy >= erasedBox.top && fy < erasedBox.bottom
+                    local[y * n + x] = inBox && letters[y * n + x]
+                }
+            }
+        } else {
+            for (y in 0 until n) {
+                val fy = crop.top + (y * crop.height) / n
+                for (x in 0 until n) {
+                    val fx = crop.left + (x * crop.width) / n
+                    local[y * n + x] = fx >= erasedBox.left && fx < erasedBox.right &&
+                        fy >= erasedBox.top && fy < erasedBox.bottom
+                }
             }
         }
         val longest = max(crop.width, crop.height)
@@ -317,6 +344,33 @@ class EraseEngine(
         val bh = min(n, inside.bottom + reach) - by
         val part = BooleanArray(bw * bh) { i -> hole[(by + i / bw) * n + bx + i % bw] }
         return Patch(crop, hole, bx, by, bw, bh, InpaintArea.weights(part, bw, bh, feather))
+    }
+
+    /**
+     * The patch a painted mask needs in a [width] x [height] frame (see [MaskPatch]):
+     * the box the paint covers, and only the painted pixels inside it filled, so an
+     * erase on a clip takes away what was painted and leaves the rest of the frame
+     * as it was. Null when the mask cannot be read or nothing is painted on it.
+     *
+     * The mask is painted at the frame's own size (see HdrSources.blankMask), so it
+     * is read at that size, and the box is grown and cut the way [patchFor] cuts one:
+     * the pixels the model is shown, and the pixels it may change, are the same as a
+     * still's, on a frame of a video.
+     */
+    fun patchForMask(maskPath: String, width: Int, height: Int): Patch? {
+        val mask = maskBitmap(maskPath, width, height) ?: return null
+        try {
+            val painted = BooleanArray(width * height)
+            val row = IntArray(width)
+            for (y in 0 until height) {
+                mask.getPixels(row, 0, width, 0, y, width, 1)
+                for (x in 0 until width) painted[y * width + x] = (row[x] ushr 24) > 127
+            }
+            val plan = MaskPatch.of(painted, width, height, max(2, max(width, height) / GROW_PARTS)) ?: return null
+            return patchFor(plan.box, width, height, plan.letters)
+        } finally {
+            mask.recycle()
+        }
     }
 
     /**

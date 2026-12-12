@@ -45,6 +45,22 @@ enum class WatermarkMethod {
 }
 
 /**
+ * What inside the watermark box is taken away.
+ *
+ * [AUTO] is the app deciding, and the default: the letters when it read them clearly in the
+ * frames (see GlyphMask), the whole box when it did not.
+ * [BOX] is every pixel in the box: the safe answer, and the one that cannot guess wrong.
+ * [GLYPHS] is only the letters, whatever the read says: it keeps the background that did not
+ * need touching, but it needs motion behind the mark and it can be wrong, so picking it
+ * means the app does it and says what it thinks rather than refusing.
+ */
+enum class WatermarkMask {
+    AUTO,
+    BOX,
+    GLYPHS,
+}
+
+/**
  * A box over the whole video where a logo, or any other mark, is taken away,
  * as fractions (0..1) of the frame's width and height: the very box drawn on
  * the preview. It is applied once the frame is the one exported (after the
@@ -61,6 +77,8 @@ data class Watermark(
     val height: Float = DEFAULT_HEIGHT,
     val method: WatermarkMethod = WatermarkMethod.FILL,
     val blurStrength: Float = 0.5f,
+    /** What inside the box is taken away: all of it, or just the letters found in it. */
+    val mask: WatermarkMask = WatermarkMask.AUTO,
 ) {
     /**
      * The box kept inside the frame, and never thinner than [MIN_SIDE] of it:

@@ -63,11 +63,15 @@ class EditorOpenScreenshotTest {
                 throw e
             }
             shot("editor-open")
+            // Each tool opens its panel over the row of tools, so the panel has to be closed
+            // before the next one can be reached: this test used to fail on the second tool
+            // because the first one's panel was still open, and "Scenes" is not in the tree
+            // behind it. Closed with its own tick, or the system back if that is not there.
             listOf("Pause cuts", "Scenes", "Beats", "Follow crop").forEach { tool ->
                 assertTrue("tool not clickable: $tool", Ui.clickScrolling(tool))
                 shot("editor-tool-" + tool.lowercase().replace(' ', '-'))
-                assertTrue("could not close panel: $tool",Ui.click("Done"))
-                Thread.sleep(400)
+                if (!Ui.click("Done")) Ui.back()
+                Thread.sleep(700)
             }
         }
     }

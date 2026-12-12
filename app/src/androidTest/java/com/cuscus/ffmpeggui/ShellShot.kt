@@ -71,8 +71,17 @@ object Ui {
             ?: nodes.firstOrNull { label(it).contains(text, ignoreCase = true) }
     }
 
-    /** Whether the node showing [text] says it is selected; null when there is no such node. */
-    fun selected(text: String): Boolean? = find(text)?.isSelected
+    /**
+     * Whether the node showing [text] says it is selected; null when there is no such node.
+     *
+     * Any of them saying so counts: the same node is reported from more than one window, and a
+     * stale copy can keep its old flag, which reads as "not selected" while the live one is.
+     */
+    fun selected(text: String): Boolean? {
+        val nodes = all().filter { label(it).contains(text, ignoreCase = true) }
+        if (nodes.isEmpty()) return null
+        return nodes.any { it.isSelected }
+    }
 
     /**
      * A real finger on the node showing [text]: a tap at the middle of its bounds,
@@ -102,6 +111,22 @@ object Ui {
         }
     }
 
+    /** Empties the log, so what a step says can be read back without an earlier run in the way. */
+    fun clearLog() {
+        ui.executeShellCommand("logcat -c").use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        }
+    }
+
+    /** What the app itself has said on the CI-A11Y log since [clearLog]. */
+    fun logText(): String {
+        var out = ""
+        ui.executeShellCommand("logcat -d -s CI-A11Y").use { pfd ->
+            out = java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes().toString(Charsets.UTF_8) }
+        }
+        return out
+    }
+
     fun waitFor(text: String, timeoutMs: Long): Boolean {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {
@@ -128,6 +153,14 @@ object Ui {
             java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
         }
         return true
+    }
+
+    /** The system back gesture, as a person does it: closes a panel. */
+    fun back() {
+        ui.executeShellCommand("input keyevent 4").use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        }
+        Thread.sleep(600)
     }
 
     /** Clicks [text], swiping the tool strip left a few times to bring it in view. */

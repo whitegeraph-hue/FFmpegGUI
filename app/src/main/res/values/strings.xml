@@ -309,6 +309,17 @@
     <string name="error_ai_model_missing">The AI fill needs the magic eraser\'s model, and it is not on this phone yet. Open the magic eraser and import it once, then export again. Nothing was rendered, so nothing was lost.</string>
     <string name="error_ai_not_enough_memory">The AI fill needs more free memory than the phone had just then. Close a few apps and try again, or pick MI-GAN, which needs much less.</string>
     <string name="error_ai_fill_failed">The AI fill could not be applied to %1$s, so nothing was kept. Try again, or use Fill or Blur.</string>
+    <string name="erase_scope_pick_clip">Select a clip on the timeline to erase on that one only.</string>
+    <string name="erase_scope_clip">Only %1$s. The rest of the video keeps its picture.</string>
+    <string name="dub_scope_clip">Only %1$s. The rest of the video keeps its own voice.</string>
+    <string name="dub_scope_pick_clip">Select a clip on the timeline to dub that one only.</string>
+    <string name="watermark_mask_title">What goes</string>
+    <string name="watermark_mask_box">The whole box</string>
+    <string name="watermark_mask_glyphs">Just the letters</string>
+    <string name="watermark_mask_auto">Automatic</string>
+    <string name="watermark_mask_note">The app decides: just the letters when it can make them out clearly, the whole box when it cannot.</string>
+    <string name="watermark_mask_box_note">Every pixel in the box is filled, whatever the app reads in it.</string>
+    <string name="watermark_mask_glyphs_note">Only the letters are filled, whatever the app reads. If the mark is faint, the letters may not come out cleanly, and the app will say so.</string>
     <string name="watermark_fill_progress">Filling frame %1$d of %2$d, %3$.1f s a frame, %4$s left. %5$s</string>
     <string name="watermark_fill_why_moving">Every frame is filled, because the shot moves.</string>
     <string name="watermark_fill_why_still">One fill covers this locked-off shot.</string>

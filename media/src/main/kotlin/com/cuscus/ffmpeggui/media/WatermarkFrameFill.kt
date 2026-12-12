@@ -11,6 +11,7 @@ import com.cuscus.ffmpeggui.core.engine.FfmpegExecutor
 import com.cuscus.ffmpeggui.core.erase.ClipFillSlot
 import com.cuscus.ffmpeggui.core.erase.FillPath
 import com.cuscus.ffmpeggui.core.erase.FillPlan
+import com.cuscus.ffmpeggui.core.erase.GlyphMask
 import com.cuscus.ffmpeggui.core.erase.InpaintArea
 import java.io.File
 import java.io.FileOutputStream
@@ -40,6 +41,41 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
         path,
         BitmapFactory.Options().apply { inMutable = true },
     )
+
+    /**
+     * The letters inside [crop], worked out from [atMsList] frames of [sourceUri]: what the
+     * glyph mask is built from. Null when the frames cannot be taken out or read.
+     */
+    suspend fun letters(sourceUri: String, crop: InpaintArea.Box, atMsList: List<Long>): GlyphMask.Result? {
+        if (atMsList.size < 3) return null
+        val input = ffmpegReadablePath(appContext, Uri.parse(sourceUri)) ?: return null
+        val dir = File(appContext.cacheDir, "wm_letters")
+        dir.deleteRecursively()
+        dir.mkdirs()
+        val n = InpaintArea.SIDE
+        val frames = ArrayList<IntArray>(atMsList.size)
+        try {
+            atMsList.forEachIndexed { i, at ->
+                val folder = File(dir, "f$i").apply { mkdirs() }
+                val taken = executor.execute(
+                    WatermarkFill.extractOne(input, folder.absolutePath, crop, at),
+                ) { line -> Log.i(TAG, line) }
+                if (taken !is ExecutionResult.Success) return null
+                val png = folder.listFiles { file -> file.name.endsWith(".png") }?.minByOrNull { it.name } ?: return null
+                val picture = decode(png.absolutePath) ?: return null
+                val square = if (picture.width == n && picture.height == n) picture
+                else Bitmap.createScaledBitmap(picture, n, n, true)
+                val pixels = IntArray(n * n)
+                square.getPixels(pixels, 0, n, 0, 0, n, n)
+                if (square !== picture) square.recycle()
+                picture.recycle()
+                frames += pixels
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+        return GlyphMask.of(frames, n, n)
+    }
 
     class Unreadable : IOException("The video cannot be read")
     class NoFrames : IOException("No frame could be taken out of the video")

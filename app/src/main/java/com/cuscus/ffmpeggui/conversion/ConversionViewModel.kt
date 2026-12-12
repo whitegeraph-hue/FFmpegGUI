@@ -425,6 +425,41 @@ class ConversionViewModel(
 
     private val _dub = MutableStateFlow<DubStatus>(DubStatus.Idle)
 
+    /** Where the dub is made: on the clip he selected, or on the whole video. */
+    private val _dubScope = MutableStateFlow(com.cuscus.ffmpeggui.dub.DubScopeChoice.WHOLE)
+
+    /** Where the dub is made, as the panel shows it. */
+    val dubScope: StateFlow<com.cuscus.ffmpeggui.dub.DubScopeChoice> = _dubScope
+
+    /** The selected clip the dub is for, by its place on the timeline, or null for the whole video. */
+    private var dubClipIndex: Int? = null
+
+    /** The panel's choice: the selected clip ([clipIndex]) or the whole video (null). */
+    fun setDubScope(choice: com.cuscus.ffmpeggui.dub.DubScopeChoice, clipIndex: Int?) {
+        _dubScope.value = choice
+        dubClipIndex = if (choice == com.cuscus.ffmpeggui.dub.DubScopeChoice.CLIP) clipIndex else null
+    }
+
+    /**
+     * The stretch of the finished video the dub is for: the selected clip's own place on the
+     * output clock (trimmed the way the subtitles are), or null for the whole video.
+     */
+    private fun dubScopeWindow(settings: ConversionSettings, endMs: Long?): com.cuscus.ffmpeggui.core.dub.DubScope? {
+        val index = dubClipIndex ?: return null
+        val clip = settings.timeline.clips.getOrNull(index) ?: return null
+        // The output clock, the one dubLines() puts the lines on and the engine places the dub
+        // in: the clip's place on the timeline is divided by the video's speed, the same way the
+        // subtitle times are. At speed 1 the two clocks agree; at any other they do not, and a
+        // window left on the timeline clock would take the wrong stretch of the video.
+        val speed = settings.wholeEffects.effectiveSpeed.takeIf { it > 0f } ?: 1f
+        val fromTimeline = (settings.timeline.startOf(index) - settings.trimStartMs).coerceAtLeast(0L)
+        val start = Math.round(fromTimeline / speed.toDouble())
+        val length = Math.round(clip.lengthMs / speed.toDouble())
+        val end = (start + length).let { if (endMs == null) it else it.coerceAtMost(endMs) }
+        if (end <= start) return null
+        return com.cuscus.ffmpeggui.core.dub.DubScope(start, end)
+    }
+
     /** Where dubbing the video is. */
     val dub: StateFlow<DubStatus> = _dub.asStateFlow()
 
@@ -2437,7 +2472,10 @@ class ConversionViewModel(
                     }
                 }
                 _dub.value = DubStatus.Speaking(0, lines.size)
-                val made = features.dubber.dub(lines, speaker, speed, endMs) { done, total -> _dub.value = DubStatus.Speaking(done, total) }
+                val scope = dubScopeWindow(settings, endMs)
+                val made = features.dubber.dub(lines, speaker, speed, endMs, scope) { done, total ->
+                    _dub.value = DubStatus.Speaking(done, total)
+                }
                 if (_inputUri.value != project) return@launch
                 val dubName = "${speaker.label} (${speaker.languageCode.uppercase(java.util.Locale.ROOT)})"
                 val clip = AudioClip(
@@ -3377,6 +3415,52 @@ class ConversionViewModel(
                     progress = null,
                 )
                 outcome
+            }
+        }
+        // The painted mask is filled the same way: the region he painted on a frame of the clip,
+        // across that clip only, or across the whole video when that is the choice.
+        val paintedClip = settings.timeline.clips.firstOrNull { it.effects.clipErase != null }
+        val painted = paintedClip?.effects?.clipErase ?: settings.wholeEffects.clipErase
+        val renderedForPaint = outcome as? ConversionOutcome.Success
+        if (painted != null && fill != null && renderedForPaint != null && !format.isImage && !format.isTranscript) {
+            publishLog(logs, messages.watermarkFilling(), progress = FILL_BAR_FROM)
+            outcome = try {
+                val done = fill.fillMask(
+                    path = renderedForPaint.outputPath,
+                    erase = painted,
+                    timeline = settings.timeline,
+                    whole = settings.wholeEffects,
+                    trimStartMs = settings.trimStartMs,
+                    onlyClip = paintedClip?.id,
+                    onProgress = { d, t, _ ->
+                        val fraction = FILL_BAR_FROM + (d.toFloat() / t.coerceAtLeast(1)) * (1f - FILL_BAR_FROM)
+                        publishLog(logs, line = null, progress = fraction)
+                        exportNotifier.progress(fraction)
+                    },
+                )
+                if (done == null) {
+                    publishLog(logs, messages.watermarkFillFailed(), progress = null)
+                    ConversionOutcome.Failure(
+                        com.cuscus.ffmpeggui.core.engine.FailureReason.AI_FILL_FAILED,
+                        renderedForPaint.outputPath.substringAfterLast('/'),
+                    )
+                } else {
+                    publishLog(
+                        logs,
+                        messages.watermarkFilled(done.plan.words, done.plan.stillCount, done.plan.frameByFrameCount),
+                        progress = null,
+                    )
+                    outcome
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("ConversionViewModel", "The painted mask could not be filled", e)
+                publishLog(logs, messages.watermarkFillFailed(), progress = null)
+                ConversionOutcome.Failure(
+                    com.cuscus.ffmpeggui.core.engine.FailureReason.AI_FILL_FAILED,
+                    renderedForPaint.outputPath.substringAfterLast('/'),
+                )
             }
         }
         _conversionState.value = when (outcome) {
