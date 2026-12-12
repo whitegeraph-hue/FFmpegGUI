@@ -83,7 +83,8 @@ class WatermarkScopeScreenshotTest {
                 // it says which clip it is, and it can be pointed at.
                 Log.i("CI-A11Y", "clip node selected flag after the tap: " + Ui.selected("Clip 1 of"))
                 shot("timeline-clip-node")
-                Ui.clickScrolling("ci-test-video")
+                // The clip was picked by its own node above; the blind tap on the file's name
+                // that used to do it is gone (it could just as easily clear the selection).
                 Thread.sleep(900)
                 Ui.clickScrolling("Remove watermark")
                 Thread.sleep(1_200)
