@@ -2,6 +2,7 @@ package com.cuscus.ffmpeggui.speech
 
 import android.content.Context
 import android.net.Uri
+import android.text.format.Formatter
 import android.util.Log
 import com.cuscus.ffmpeggui.core.model.InstallBytes
 import com.cuscus.ffmpeggui.core.model.ModelInstall
@@ -32,12 +33,20 @@ import java.io.File
  * Where it has got is published as a [ModelInstall], stage by stage, so every
  * feature's panel draws the same bar from the same numbers.
  *
+ * A download is not thrown away when it stops. What has come stays in [temp] -
+ * which the caller puts in the app's own files, not the cache the system
+ * clears - and the next one carries on from it ([partBytes] says how much is
+ * waiting). Only a model that is installed, or his own Delete on the card,
+ * clears it. A part that turns out not to match what the app pins is thrown
+ * away and that file is fetched again, once, from nothing.
+ *
  * Stopping is careful by design: the store may be reading the files it was
  * handed when Stop arrives, so it is told to stop and given a moment to finish
- * before the temporary files are taken away. A model is either installed whole
- * or not at all, and the phone is left as it was.
+ * before anything is touched. A model is either installed whole or not at all.
  */
 class ModelInstaller(context: Context) {
+
+    private val appContext = context.applicationContext
 
     /** What a model arrives as. */
     enum class Shape {
@@ -51,13 +60,37 @@ class ModelInstaller(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
 
+    /**
+     * True from the moment a job starts until its cleanup has finished. Stop cancels the
+     * job at once, so the job itself cannot say this: a second download must not begin on
+     * top of a cleanup that is still stopping the store and counting what is left.
+     */
+    private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
+
     private val _state = MutableStateFlow<ModelInstall?>(null)
 
     /** Where it has got, or null when nothing has been started. */
     val state: StateFlow<ModelInstall?> = _state.asStateFlow()
 
-    /** True while a model is coming down or being installed. */
-    val running: Boolean get() = job?.isActive == true
+    private val _partBytes = MutableStateFlow(0L)
+
+    private val _note = MutableStateFlow<String?>(null)
+
+    /**
+     * What the card says about a download that found bytes already down: that it is carrying
+     * on from them, or that the server would not continue and that file starts again. Null
+     * when there was nothing to carry on from.
+     */
+    val note: StateFlow<String?> = _note.asStateFlow()
+
+    /** How many bytes are already down and waiting to be carried on with. */
+    val partBytes: StateFlow<Long> = _partBytes.asStateFlow()
+
+    /** Where the last job was downloading, so what it left can be cleared on request. */
+    private var lastTemp: File? = null
+
+    /** True while a model is coming down, being installed, or being cleaned up after. */
+    val running: Boolean get() = busy.get()
 
     /**
      * Downloads [downloads] (a name and a URL each, in order) into [temp], then
@@ -77,8 +110,13 @@ class ModelInstaller(context: Context) {
         stopStore: () -> Unit = {},
         install: (List<Uri>) -> Unit,
     ) {
-        if (job?.isActive == true || downloads.isEmpty()) return
+        if (busy.get() || downloads.isEmpty()) return
+        if (!busy.compareAndSet(false, true)) return
+        lastTemp = temp
         job = scope.launch {
+            // Only an import that was really handed the files may be stopped: stopping a store
+            // that never took them could cancel work that is not ours.
+            var handedToStore = false
             _state.value = ModelInstall.Downloading(
                 doneBytes = 0L,
                 totalBytes = expectedBytes,
@@ -87,30 +125,57 @@ class ModelInstaller(context: Context) {
                 fileCount = downloads.size,
             )
             try {
-                temp.deleteRecursively()
                 temp.mkdirs()
-                val files = ArrayList<Uri>(downloads.size)
-                // The bytes of the files already down, so the bar counts the job and not the file.
-                var finished = 0L
-                downloads.forEachIndexed { index, (name, url) ->
-                    currentCoroutineContext().ensureActive()
-                    val target = File(temp, name)
-                    ModelFetcher.fetch(url, target) { done, total ->
-                        val at = InstallBytes.of(finished, done, total, expectedBytes)
-                        _state.value = ModelInstall.Downloading(
-                            doneBytes = at.done,
-                            totalBytes = at.total,
-                            file = name,
-                            fileIndex = index + 1,
-                            fileCount = downloads.size,
-                        )
+                var attempt = 0
+                while (true) {
+                    // What was already on the phone when this run began: if the store then says a
+                    // file is wrong, that file may be a bad part, and it is worth one clean fetch.
+                    val hadPart = bytesIn(temp) > 0
+                    val files = ArrayList<Uri>(downloads.size)
+                    var finished = 0L
+                    downloads.forEachIndexed { index, (name, url) ->
+                        currentCoroutineContext().ensureActive()
+                        val target = File(temp, name)
+                        ModelFetcher.fetch(url, target, onResume = { from, restarted ->
+                            _note.value = when {
+                                from <= 0L -> null
+                                restarted -> RESTARTED
+                                else -> "Resuming from " + Formatter.formatShortFileSize(appContext, from)
+                            }
+                        }) { done, total ->
+                            // Counted across the whole job: the second file does not start again at nothing.
+                            val at = InstallBytes.of(finished, done, total, expectedBytes)
+                            _state.value = ModelInstall.Downloading(
+                                doneBytes = at.done,
+                                totalBytes = at.total,
+                                file = name,
+                                fileIndex = index + 1,
+                                fileCount = downloads.size,
+                            )
+                        }
+                        finished += target.length()
+                        files += Uri.fromFile(target)
+                        _partBytes.value = bytesIn(temp)
                     }
-                    finished += target.length()
-                    files += Uri.fromFile(target)
+                    // The store takes it from here: it unpacks, copies and checks, the way it always has.
+                    handedToStore = true
+                    install(files)
+                    val ended = follow(store, shape, expectedBytes)
+                    _state.value = ended
+                    if (ended is ModelInstall.Failed && ended.reason == ModelInstall.Reason.WRONG_FILE && hadPart && attempt == 0) {
+                        // Carried on from a part that did not match: that file is fetched again, from nothing.
+                        attempt++
+                        temp.deleteRecursively()
+                        _partBytes.value = 0L
+                        continue
+                    }
+                    if (ended is ModelInstall.Ready) {
+                        temp.deleteRecursively()
+                        _partBytes.value = 0L
+                        _note.value = null
+                    }
+                    break
                 }
-                // The store takes it from here: it unpacks, copies and checks, the way it always has.
-                install(files)
-                follow(store, shape, expectedBytes)
             } catch (e: CancellationException) {
                 _state.value = ModelInstall.Failed(ModelInstall.Reason.CANCELLED)
                 throw e
@@ -125,17 +190,35 @@ class ModelInstaller(context: Context) {
                 _state.value = ModelInstall.Failed(ModelInstall.Reason.UNKNOWN, e.message)
             } finally {
                 // Stop may have arrived while the store was reading what it was handed. The
-                // store is told to stop, and given a moment to finish, before its files go:
-                // this runs even when the job is cancelled, so nothing is pulled from under it.
+                // store is told to stop, and given a moment to finish, before anything is
+                // touched; this runs even when the job is cancelled. What came down stays.
                 withContext(NonCancellable) {
-                    stopStore()
-                    withTimeoutOrNull(STOP_MS) {
-                        store.first { it !is SpeechModelStore.State.Importing }
+                    if (handedToStore) {
+                        stopStore()
+                        withTimeoutOrNull(STOP_MS) {
+                            store.first { it !is SpeechModelStore.State.Importing }
+                        }
                     }
-                    temp.deleteRecursively()
+                    _partBytes.value = bytesIn(temp)
+                    // Last of all, so a download asked for now waits for this one to be gone.
+                    busy.set(false)
                 }
             }
         }
+    }
+
+    /**
+     * Deletes what was downloaded and not installed, for this model. His choice,
+     * from the card: nothing else clears a part, so a download survives a lost
+     * connection, a restart and a month of not being finished.
+     */
+    fun discardParts() {
+        if (busy.get()) return
+        val temp = lastTemp ?: return
+        temp.deleteRecursively()
+        _partBytes.value = 0L
+        _note.value = null
+        _state.value = null
     }
 
     /**
@@ -146,10 +229,13 @@ class ModelInstaller(context: Context) {
         _state.value = ModelInstall.Failed(reason, detail)
     }
 
-    /** Stops it, downloading and installing alike; the phone keeps the model it had. */
+    /**
+     * Stops it, downloading and installing alike; the phone keeps the model it had, and the
+     * part it already has. The job is not let go of here: it stays until its cleanup has
+     * finished (see [busy]), so nothing starts on top of it.
+     */
     fun stop() {
         job?.cancel()
-        job = null
     }
 
     /** Follows the store's own import from the files arriving to the model being ready. */
@@ -157,7 +243,7 @@ class ModelInstaller(context: Context) {
         store: StateFlow<SpeechModelStore.State>,
         shape: Shape,
         expectedBytes: Long?,
-    ) = coroutineScope {
+    ): ModelInstall = coroutineScope {
         // A store that will not take the model answers nothing: that is a failure to say,
         // not a bar that never moves.
         val started = withTimeoutOrNull(START_MS) {
@@ -168,8 +254,7 @@ class ModelInstaller(context: Context) {
             }
         }
         if (started == null) {
-            _state.value = ModelInstall.Failed(ModelInstall.Reason.UNKNOWN, "the model was not taken")
-            return@coroutineScope
+            return@coroutineScope ModelInstall.Failed(ModelInstall.Reason.UNKNOWN, "the model was not taken")
         }
         val watching = launch {
             store.collect { state ->
@@ -185,7 +270,7 @@ class ModelInstaller(context: Context) {
         }
         val ended = store.first { it is SpeechModelStore.State.Ready || it is SpeechModelStore.State.Failed }
         watching.cancel()
-        _state.value = when (ended) {
+        when (ended) {
             is SpeechModelStore.State.Ready -> ModelInstall.Ready
             is SpeechModelStore.State.Failed -> ModelInstall.Failed(reasonOf(ended.problem), ended.problem.name)
             else -> ModelInstall.Failed(ModelInstall.Reason.UNKNOWN)
@@ -203,13 +288,20 @@ class ModelInstaller(context: Context) {
         SpeechModelStore.Problem.UNREADABLE -> ModelInstall.Reason.UNKNOWN
     }
 
+    /** The bytes of everything in [folder]: what a later run can carry on from. */
+    private fun bytesIn(folder: File): Long =
+        folder.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+
     companion object {
         private const val TAG = "ModelInstaller"
+
+        /** Said when a part is there but the server will not carry on from it. */
+        private const val RESTARTED = "Starting again, the server would not continue"
 
         /** How long a store is given to start before the card says it did not. */
         private const val START_MS = 4_000L
 
-        /** How long a store is given to stop before its temporary files are taken away. */
+        /** How long a store is given to stop before anything else is done. */
         private const val STOP_MS = 5_000L
     }
 }

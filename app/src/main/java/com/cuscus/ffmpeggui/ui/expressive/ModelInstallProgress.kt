@@ -22,6 +22,7 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.cuscus.ffmpeggui.R
 import com.cuscus.ffmpeggui.core.model.InstallWeights
 import com.cuscus.ffmpeggui.core.model.ModelInstall
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -57,11 +59,19 @@ class ModelInstallUi(
     val onCancel: () -> Unit,
     /** The share of the whole job each stage takes (see [InstallWeights]). */
     val weights: InstallWeights = InstallWeights.FILES,
+    /** How many bytes are already down and waiting to be carried on with. */
+    val partBytes: StateFlow<Long> = MutableStateFlow(0L),
+    /** What the card says about carrying on from a part ("Resuming from 120 MB"), or null. */
+    val note: StateFlow<String?> = MutableStateFlow(null),
+    /** Deletes that part, at his request: nothing else clears it, so a download survives a lost connection. */
+    val onDeletePart: (() -> Unit)? = null,
 )
 
 @Composable
 fun ModelInstallProgress(ui: ModelInstallUi, enabled: Boolean = true, modifier: Modifier = Modifier) {
     val install by ui.state.collectAsState()
+    val part by ui.partBytes.collectAsState()
+    val note by ui.note.collectAsState()
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val running = install?.running == true
@@ -151,6 +161,28 @@ fun ModelInstallProgress(ui: ModelInstallUi, enabled: Boolean = true, modifier: 
                     stringResource(R.string.smart_download_now, ui.sizeText),
                     style = MaterialTheme.typography.labelLargeEmphasized,
                 )
+            }
+        }
+        note?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+            )
+        }
+        // What came down and was never installed stays, so the next download carries on from it.
+        // Only he clears it, and the card says how much goes when he does.
+        if (!running && part > 0 && ui.onDeletePart != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = Formatter.formatShortFileSize(context, part),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { ui.onDeletePart?.invoke() }) {
+                    Text(stringResource(R.string.action_delete))
+                }
             }
         }
         if (install is ModelInstall.Failed) {

@@ -38,7 +38,7 @@ object ModelInstalls {
                 installer.start(
                     downloads = model.downloads.map { it.file to it.url },
                     shape = ModelInstaller.Shape.FILES,
-                    temp = File(appContext.cacheDir, "model-download/" + model.folder.replace('/', '-')),
+                    temp = File(appContext.filesDir, "model-download/" + model.folder.replace('/', '-')),
                     expectedBytes = model.installedBytes,
                     store = store.state,
                     stopStore = store::stop,
@@ -47,6 +47,9 @@ object ModelInstalls {
             },
             onCancel = { installer.stop() },
             weights = InstallWeights.FILES,
+            partBytes = installer.partBytes,
+            note = installer.note,
+            onDeletePart = { installer.discardParts() },
         )
     }
 
@@ -100,9 +103,12 @@ object ModelInstalls {
             state = installer.state,
             onStart = {
                 installer.start(downloads, ModelInstaller.Shape.FILES,
-                    File(app.cacheDir, "model-download/" + folder.replace('/', '-')), bytes, state, stopStore = stopStore, install = importFiles)
+                    File(app.filesDir, "model-download/" + folder.replace('/', '-')), bytes, state, stopStore = stopStore, install = importFiles)
             },
             onCancel = installer::stop,
+            partBytes = installer.partBytes,
+            note = installer.note,
+            onDeletePart = { installer.discardParts() },
         )
     }
 
@@ -118,7 +124,7 @@ object ModelInstalls {
                 installer.start(
                     downloads = listOf(DubModel.ARCHIVE_NAME to DubModel.ARCHIVE_URL),
                     shape = ModelInstaller.Shape.ARCHIVE,
-                    temp = File(appContext.cacheDir, "model-download/kokoro"),
+                    temp = File(appContext.filesDir, "model-download/kokoro"),
                     expectedBytes = DubModel.ARCHIVE_BYTES,
                     store = store.state,
                     stopStore = store::stop,
@@ -127,6 +133,9 @@ object ModelInstalls {
             },
             onCancel = { installer.stop() },
             weights = InstallWeights.ARCHIVE,
+            partBytes = installer.partBytes,
+            note = installer.note,
+            onDeletePart = { installer.discardParts() },
         )
     }
 }
