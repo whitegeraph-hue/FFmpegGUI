@@ -34,8 +34,12 @@ class WatermarkPlacementScreenshotTest {
         event.recycle()
     }
 
-    /** The bar at the top of the editor is in the tree (its title is "Scenes"). */
-    private fun topBarShown(): Boolean = Ui.selected("Scenes") != null
+    /**
+     * The bar at the top of the editor is in the tree. Its own line is the file's name and
+     * "Output: MP4", which nothing else on the screen says; "Scenes" is a tool button, and the
+     * tool row is covered by the open panel, so it cannot stand for the bar.
+     */
+    private fun topBarShown(): Boolean = Ui.selected("Output:") != null
 
     private fun installTestVideo(): Uri {
         val values = ContentValues().apply {

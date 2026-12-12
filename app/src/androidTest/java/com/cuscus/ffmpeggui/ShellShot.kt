@@ -127,12 +127,13 @@ object Ui {
         // The tool row scrolls both ways: a swipe one way brings the later tools in, the
         // other brings the earlier ones back. Trying only one way left the row at its start
         // and the tool out of reach, which read as "the panel never opened".
-        for (swipe in listOf("1000 2175 200 2175", "200 2175 1000 2175")) {
-            repeat(3) {
-                if (click(text)) return true
-                ui.executeShellCommand("input swipe $swipe 250").use { it.fileDescriptor }
-                Thread.sleep(500)
-            }
+        // Alternating directions, so a row that was scrolled past the tool comes back to it
+        // instead of walking away in one direction and giving up.
+        repeat(8) { step ->
+            if (click(text)) return true
+            val swipe = if (step % 2 == 0) "1000 2175 200 2175" else "200 2175 1000 2175"
+            ui.executeShellCommand("input swipe $swipe 250").use { it.fileDescriptor }
+            Thread.sleep(500)
         }
         android.util.Log.i("CI-A11Y", "clickScrolling: '$text' was never in the tool row")
         return false
