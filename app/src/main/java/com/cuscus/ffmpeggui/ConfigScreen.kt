@@ -525,6 +525,7 @@ fun ConfigScreen(
         val from = timeline.startOf(selectedIndex)
         "${com.cuscus.ffmpeggui.dub.clockText(from)} to ${com.cuscus.ffmpeggui.dub.clockText(from + clip.lengthMs)}"
     }
+    val eraseStillContext = LocalContext.current
     val eraseClipFrame by produceState<android.net.Uri?>(initialValue = null, listOf(selectedTool, scopeClipId)) {
         value = null
         val clip = selectedClip ?: return@produceState
@@ -532,7 +533,7 @@ fun ConfigScreen(
         val source = sources.firstOrNull { it.id == clip.sourceId } ?: return@produceState
         val playhead = playback.playheadMs.longValue
         val inside = (playhead - timeline.startOf(selectedIndex)).coerceIn(0L, (clip.lengthMs - 1).coerceAtLeast(0L))
-        value = withContext(Dispatchers.IO) { eraseStill(context, source.uri, clip.startMs + inside) }
+        value = withContext(Dispatchers.IO) { eraseStill(eraseStillContext, source.uri, clip.startMs + inside) }
     }
     val scopeEffects = selectedClip?.let { it.effects.at(keyMsOf(it)) } ?: wholeEffects
     // Changes go through the keyframes: what something with keyframes animates is put in the
