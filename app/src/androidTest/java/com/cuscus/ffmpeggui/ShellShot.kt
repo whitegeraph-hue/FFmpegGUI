@@ -124,11 +124,17 @@ object Ui {
 
     /** Clicks [text], swiping the tool strip left a few times to bring it in view. */
     fun clickScrolling(text: String): Boolean {
-        repeat(4) {
-            if (click(text)) return true
-            ui.executeShellCommand("input swipe 1000 2175 200 2175 250").use { it.fileDescriptor }
-            Thread.sleep(600)
+        // The tool row scrolls both ways: a swipe one way brings the later tools in, the
+        // other brings the earlier ones back. Trying only one way left the row at its start
+        // and the tool out of reach, which read as "the panel never opened".
+        for (swipe in listOf("1000 2175 200 2175", "200 2175 1000 2175")) {
+            repeat(3) {
+                if (click(text)) return true
+                ui.executeShellCommand("input swipe $swipe 250").use { it.fileDescriptor }
+                Thread.sleep(500)
+            }
         }
+        android.util.Log.i("CI-A11Y", "clickScrolling: '$text' was never in the tool row")
         return false
     }
 }

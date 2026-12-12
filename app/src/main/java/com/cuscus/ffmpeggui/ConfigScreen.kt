@@ -602,6 +602,9 @@ fun ConfigScreen(
     }
     /** Gives the focus to clip [clipId] (null = the whole video); a selected sound lets go. */
     val selectClip: (String?) -> Unit = { clipId ->
+        // What the selection was asked for and whether the clip is there to take it, for the
+        // CI log: a tap on the strip selects the clip it landed on, or says why it could not.
+        android.util.Log.i("CI-A11Y", "selectClip($clipId) at ${timeline.indexOf(clipId ?: "")} of ${timeline.clips.size}")
         selectedClipId = clipId
         selectedSoundId = null
         selectedOverlayId = null
@@ -764,6 +767,7 @@ fun ConfigScreen(
     // carry on editing the whole video in its place.
     LaunchedEffect(selectedClipId, selectedClip == null) {
         if (selectedClipId != null && selectedClip == null) {
+            android.util.Log.i("CI-A11Y", "selectedClipId $selectedClipId cleared: no such clip in the timeline")
             selectedTool = null
             selectedClipId = null
         }
