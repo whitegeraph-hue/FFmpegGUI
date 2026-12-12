@@ -134,7 +134,7 @@ jobs:
           # hash checked against its pin): a pushed file cannot land in the app's own
           # folder on API 34, the sandbox refuses to create it. Both videos and the
           # numbers come back in the artifact, out of the app's external files.
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cuscus.ffmpeggui.WatermarkAiFillExportTest --stacktrace; rc=$?; mkdir -p ci-fill; adb pull /sdcard/Android/data/com.cuscus.ffmpeggui.debug/files/ ci-fill/ || echo "nothing pulled"; adb logcat -d > ci-fill/logcat.txt; exit $rc
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cuscus.ffmpeggui.WatermarkAiFillExportTest,com.cuscus.ffmpeggui.MarksCancelledTest --stacktrace; rc=$?; mkdir -p ci-fill; adb pull /sdcard/Android/data/com.cuscus.ffmpeggui.debug/files/ ci-fill/ || echo "nothing pulled"; adb logcat -d > ci-fill/logcat.txt; exit $rc
 
       - uses: actions/upload-artifact@v4
         if: always()

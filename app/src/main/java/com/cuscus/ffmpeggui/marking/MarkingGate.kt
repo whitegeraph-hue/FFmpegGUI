@@ -20,6 +20,18 @@ import kotlinx.coroutines.flow.update
  * imported with or without the marks.
  */
 object MarkingGate {
+
+    /**
+     * Whether the app writes the invisible AI marks at all. It does not: he asked for them
+     * cancelled across the app (Dec 11-12, 2026), and this is the one place that decides.
+     * The writing (the eraser's pictures, the dub's voices), the gates that refuse to work
+     * without the marking models, the refusals to import a dub or eraser model, and the
+     * sweep that deletes such a model when the marks are missing, all read this. Nothing
+     * below is reachable while it is false, and nothing was deleted: the marks can be
+     * turned back on in one place if that is ever wanted.
+     */
+    const val WRITES = false
+
     /** Whether the marks are installed and checked; set by SmartFeatures. */
     @Volatile
     var ready: () -> Boolean = { false }
@@ -31,7 +43,7 @@ object MarkingGate {
 
     /** True when a dub or eraser model may be imported now; otherwise the refusal is told. */
     fun allowsImport(): Boolean {
-        if (ready()) return true
+        if (!WRITES || ready()) return true
         _refusals.update { it + 1 }
         return false
     }

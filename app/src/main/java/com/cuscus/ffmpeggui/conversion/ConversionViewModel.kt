@@ -2395,8 +2395,8 @@ class ConversionViewModel(
     fun dubSubtitles(speaker: DubSpeaker, speed: Float, originalVoice: Float?) {
         val features = smart ?: return
         if (dubJob?.isActive == true) return
-        // The AI marks first: nothing is said that could not carry one.
-        if (!features.marker.ready) {
+        // The AI marks are cancelled (MarkingGate.WRITES): the dub no longer waits on them.
+        if (com.cuscus.ffmpeggui.marking.MarkingGate.WRITES && !features.marker.ready) {
             _dub.value = DubStatus.Failed(DubProblem.NO_MARKS)
             return
         }
@@ -2535,7 +2535,7 @@ class ConversionViewModel(
                 .filter { !it.isStill && it.info?.hasAudio != false && features.voiceSeparator.existing(it.uri) == null }
         }
         when {
-            !features.marker.ready -> {
+            com.cuscus.ffmpeggui.marking.MarkingGate.WRITES && !features.marker.ready -> {
                 _autoDub.value = AutoDubStatus.Failed(AutoDubStep.DUB, AutoDubProblem.NO_MARKS)
                 return
             }
@@ -3189,6 +3189,9 @@ class ConversionViewModel(
      * cannot be, null and why, in words.
      */
     private suspend fun aiMarked(settings: ConversionSettings, onAdded: () -> Unit): Pair<ConversionSettings?, String?> {
+        // Nothing is marked before an export any more (MarkingGate.WRITES): what a model made
+        // leaves the app as it was made.
+        if (!com.cuscus.ffmpeggui.marking.MarkingGate.WRITES) return settings to null
         val voices = settings.audioClips.filter { !it.muted && !it.aiVoice.isNullOrBlank() }.map { it.uri }.distinct()
         val pictures = (settings.sources.map { it.uri } + settings.imageOverlays.mapNotNull { it.uri }).distinct().filter { AiEditLookup.of(it) }
         if (voices.isEmpty() && pictures.isEmpty()) return settings to null
