@@ -49,7 +49,7 @@ jobs:
         run: |
           # The Gradle plugin portal has been down for minutes at a time: five tries, longer waits.
           for attempt in 1 2 3 4 5; do
-            ./gradlew :core:test :app:assembleDebug --stacktrace && exit 0
+            ./gradlew :core:test :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace && exit 0
             echo "attempt $attempt failed, trying again"
             # The plugin repository goes down for minutes at a time: give it longer than a
             # few seconds to come back, or all three attempts fail together.
@@ -63,4 +63,21 @@ jobs:
         with:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: 5
+
+      # Both APKs the emulator jobs install, flat, so those jobs never run Gradle:
+      # the plugin portal going down cannot stop an on-device run any more.
+      - name: Collect the APKs the emulator jobs install
+        if: success()
+        run: |
+          mkdir -p apks
+          cp app/build/outputs/apk/debug/app-debug.apk apks/
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk apks/
+          ls -la apks
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: app-apks
+          path: apks/
           retention-days: 5
