@@ -68,7 +68,7 @@ class WatermarkPlacementScreenshotTest {
                 val picked = Ui.click("Best fit for this file") || Ui.click("MP4")
                 assertTrue("could not pick MP4", picked)
                 assertTrue("editor never showed 'Scenes'", Ui.waitFor("Scenes", 90_000))
-                assertTrue("watermark tool not clickable", Ui.clickScrolling("Remove watermark"))
+                assertTrue("watermark tool not clickable", Ui.clickScrolling("Watermark"))
                 // The picker beside the title is the scope control now: "Whole video" is its first chip.
                 assertTrue("scope control missing", Ui.waitFor("Whole video", 20_000))
                 // The box the finger is going to take hold of: the tool puts one on the video,

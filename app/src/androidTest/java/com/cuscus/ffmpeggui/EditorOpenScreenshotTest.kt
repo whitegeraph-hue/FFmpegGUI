@@ -48,7 +48,7 @@ class EditorOpenScreenshotTest {
     fun realEditorAdvancesWithFourShortClipsAndSourceSound() {
         val uri = installTestVideo()
         val id = "ci-four-clips-" + java.util.UUID.randomUUID()
-        val name = "Preview four short clips CI"
+        val name = "Preview four short clips with original sound"
         val dir = java.io.File(context.filesDir, "projects/$id").apply { mkdirs() }
         val duration = 8000L
         val src = EditorSource(EditorSource.MAIN_ID, uri, "ci-test-video.mp4",
@@ -81,6 +81,8 @@ class EditorOpenScreenshotTest {
                 assertTrue("four-clip project not on home screen", found)
                 assertTrue("could not open four-clip project", Ui.tap(name))
                 assertTrue("four clips did not reach the editor", Ui.waitFor("Clip 1 of 4", 40_000))
+                assertTrue("Watermark missing from tool rail", Ui.waitFor("Watermark", 10000))
+                assertTrue("project name missing in editor", Ui.waitFor(name, 10000))
                 assertTrue("could not press Play", Ui.tap("Play"))
                 Thread.sleep(3600)
                 val at = Ui.previewClockMs()

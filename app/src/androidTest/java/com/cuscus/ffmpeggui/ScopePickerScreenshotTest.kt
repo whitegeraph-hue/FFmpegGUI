@@ -54,7 +54,7 @@ class ScopePickerScreenshotTest {
                 assertTrue("editor never showed 'Scenes'", Ui.waitFor("Scenes", 90_000))
 
                 // The watermark tool: the picker sits beside its title.
-                assertTrue("watermark tool not clickable", Ui.clickScrolling("Remove watermark"))
+                assertTrue("watermark tool not clickable", Ui.clickScrolling("Watermark"))
                 assertTrue("no picker in the watermark's header", Ui.waitFor("Whole video", 20_000))
                 shot("scope-picker-watermark")
 

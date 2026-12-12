@@ -280,6 +280,7 @@
     <string name="tool_stabilize">Stabilize</string>
     <!-- Removing a logo: a box over it, filled in from around it or blurred over. -->
     <string name="tool_watermark">Remove watermark</string>
+    <string name="tool_watermark_rail">Watermark</string>
     <string name="watermark_title">Take a logo off the video</string>
     <string name="watermark_empty_hint">Put a box over the logo, then choose how it goes.</string>
     <string name="watermark_add_box">Put a box over the logo</string>

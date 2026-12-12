@@ -1108,7 +1108,7 @@ fun ConfigScreen(
     // -- Tool rows ----------------------------------------------------------------------------
     // In manual mode only the command can change; everything else is frozen.
     fun item(tool: EditorTool, clipId: String?) = ToolbarItem(
-        labelRes = tool.labelRes,
+        labelRes = if (tool == EditorTool.WATERMARK) R.string.tool_watermark_rail else tool.labelRes,
         icon = tool.icon,
         enabled = !isManualMode || tool == EditorTool.COMMAND,
         family = tool.family,
@@ -3016,8 +3016,8 @@ internal fun EditorTopBar(
                 text = fileName,
                 style = MaterialTheme.typography.titleMediumEmphasized,
                 color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis,
+                maxLines = if (stackSteps == null) 2 else 1,
+                overflow = TextOverflow.Ellipsis,
             )
             if (stackSteps != null) {
                 // Where one is among the stacked editors, in the bar, out of the way of everything.

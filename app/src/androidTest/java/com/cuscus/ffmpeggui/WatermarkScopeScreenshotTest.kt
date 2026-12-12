@@ -88,11 +88,11 @@ class WatermarkScopeScreenshotTest {
                 // sits near its end, so the row is walked one way, checking as it goes, rather
                 // than left to clickScrolling, which alternates and so never gets past the
                 // first screen.
-                var found = Ui.click("Remove watermark")
+                var found = Ui.click("Watermark")
                 repeat(6) {
                     if (!found) {
                         Ui.swipeRow("1000 2175", "200 2175")
-                        found = Ui.click("Remove watermark")
+                        found = Ui.click("Watermark")
                     }
                 }
                 assertTrue("the watermark tool never came into the clip's own row", found)
