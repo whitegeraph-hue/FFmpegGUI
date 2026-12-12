@@ -25,6 +25,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # The Gradle files kept between runs: the plugin portal has been unreachable from a
+      # runner for minutes at a time today, and a warm cache means the build does not need it.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
 
       - name: Install the Android SDK packages
         run: |
@@ -97,6 +107,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      # The Gradle files kept between runs: the plugin portal has been unreachable from a
+      # runner for minutes at a time today, and a warm cache means the build does not need it.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+
 
       - name: Install the Android SDK packages
         run: |
