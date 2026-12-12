@@ -43,7 +43,15 @@ jobs:
         run: bash scripts/fetch-ffmpeg-kit-next.sh
 
       - name: Core tests and app build
-        run: ./gradlew :core:test :app:assembleDebug --stacktrace
+        # The plugin repository answers with a 404 often enough that a run died
+        # before compiling anything three times in one night: try again first.
+        run: |
+          for attempt in 1 2 3; do
+            ./gradlew :core:test :app:assembleDebug --stacktrace && exit 0
+            echo "attempt $attempt failed, trying again"
+            sleep 20
+          done
+          exit 1
 
       # Kept a few days so a built APK can be fetched after a green run.
       - uses: actions/upload-artifact@v4

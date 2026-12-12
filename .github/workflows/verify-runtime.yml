@@ -37,7 +37,14 @@ jobs:
         run: bash scripts/fetch-ffmpeg-kit-next.sh
 
       - name: Build the app and the on-device tests
-        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+        # Same flaky plugin fetch as the build check: retry before giving up.
+        run: |
+          for attempt in 1 2 3; do
+            ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace && exit 0
+            echo "attempt $attempt failed, trying again"
+            sleep 20
+          done
+          exit 1
 
       # The runner has KVM; the action's auto check can miss it and fall back
       # to software CPU emulation, which the emulator refuses. Give the kvm
