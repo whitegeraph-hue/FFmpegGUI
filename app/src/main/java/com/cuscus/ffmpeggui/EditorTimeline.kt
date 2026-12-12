@@ -84,6 +84,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -1662,7 +1663,7 @@ fun EditorTimeline(
                             val right = start + length
                             val target = when {
                                 now < left -> left
-                                now >= right -> (right - LAST_FRAME_MS).coerceAtLeast(left)
+                                now >= right -> (right - LAST_FRAME_MS.toLong()).coerceAtLeast(left)
                                 else -> null
                             }
                             if (target != null) onScrub(target)
