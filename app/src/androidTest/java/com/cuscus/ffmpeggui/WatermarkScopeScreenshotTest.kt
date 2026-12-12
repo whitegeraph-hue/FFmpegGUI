@@ -73,7 +73,9 @@ class WatermarkScopeScreenshotTest {
                 Thread.sleep(600)
                 // The timeline's own nodes: one for each clip, and a tap on one selects it,
                 // which is what a timeline that can be read (and used) has to do.
-                assertTrue("the timeline shows no node for its clip", Ui.waitFor("Clip 1 of", 15_000))
+                // The editor shows "Scenes" before it has read the file: the clip node comes
+                // after that, and on a cold start it can take longer than 15 s.
+                assertTrue("the timeline shows no node for its clip", Ui.waitFor("Clip 1 of", 60_000))
                 Ui.dump()
                 Ui.describe("Clip 1 of")
                 assertTrue("could not tap the clip's node", Ui.tap("Clip 1 of"))
