@@ -443,11 +443,11 @@ class ConversionViewModel(
      * The stretch of the finished video the dub is for: the selected clip's own place on the
      * output clock (trimmed the way the subtitles are), or null for the whole video.
      */
-    private fun dubScopeWindow(settings: ConversionSettings, endMs: Long): com.cuscus.ffmpeggui.core.dub.DubScope? {
+    private fun dubScopeWindow(settings: ConversionSettings, endMs: Long?): com.cuscus.ffmpeggui.core.dub.DubScope? {
         val index = dubClipIndex ?: return null
         val clip = settings.timeline.clips.getOrNull(index) ?: return null
         val start = (settings.timeline.startOf(index) - settings.trimStartMs).coerceAtLeast(0L)
-        val end = (start + clip.lengthMs).coerceAtMost(endMs)
+        val end = (start + clip.lengthMs).let { if (endMs == null) it else it.coerceAtMost(endMs) }
         if (end <= start) return null
         return com.cuscus.ffmpeggui.core.dub.DubScope(start, end)
     }

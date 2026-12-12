@@ -111,6 +111,8 @@ import com.cuscus.ffmpeggui.core.model.KeyProperty
 import com.cuscus.ffmpeggui.core.model.Transition
 import com.cuscus.ffmpeggui.core.model.transitionLengths
 import com.cuscus.ffmpeggui.core.model.stackOrder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import com.cuscus.ffmpeggui.core.preview.frameRatio
 import com.cuscus.ffmpeggui.core.preview.turnedRatio

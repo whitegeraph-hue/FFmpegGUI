@@ -86,7 +86,7 @@ import java.util.Locale
 enum class DubScopeChoice { CLIP, WHOLE }
 
 /** The dub in one go: what it needs and does, for the editor's "Dub" tool. */
-class AutoDubUi(
+data class AutoDubUi(
     /** Every voice to dub with (see DubSpeaker.all). */
     val speakers: List<DubSpeaker> = emptyList(),
     val status: AutoDubStatus = AutoDubStatus.Idle,
