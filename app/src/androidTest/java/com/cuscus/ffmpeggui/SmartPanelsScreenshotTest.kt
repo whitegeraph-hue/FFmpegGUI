@@ -141,6 +141,46 @@ class SmartPanelsScreenshotTest {
     }
 
     @Test
+    fun resumeCardShowsRestartWhenServerRefusesRange() {
+        val folder = File(context.filesDir, "model-download/ci-restart-${System.nanoTime()}").apply { mkdirs() }
+        val name = "fixture.bin"
+        File(folder, name).writeBytes(ByteArray(32768))
+        val releaseFetch = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val installer = com.cuscus.ffmpeggui.speech.ModelInstaller(context, folder) { _, target, status, progress ->
+            status(target.length(), true)
+            progress(0, 65536L)
+            releaseFetch.await()
+        }
+        val store = kotlinx.coroutines.flow.MutableStateFlow<com.cuscus.ffmpeggui.speech.SpeechModelStore.State>(
+            com.cuscus.ffmpeggui.speech.SpeechModelStore.State.Missing,
+        )
+        try {
+            rule.setContent {
+                com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress(
+                    com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi(
+                        title = "Model download fixture", sizeText = "64 KB", state = installer.state,
+                        onStart = { installer.start(listOf(name to "unused"),
+                            com.cuscus.ffmpeggui.speech.ModelInstaller.Shape.FILES, folder, 65536L, store, install = {}) },
+                        onCancel = installer::stop, partBytes = installer.partBytes, note = installer.note,
+                        onDeletePart = installer::discardParts,
+                    ),
+                )
+            }
+            rule.onAllNodesWithText("Download now (64 KB)").onFirst().assertExists()
+            rule.onNode(hasText("Download now (64 KB)") and hasClickAction()).performClick()
+            rule.waitUntil(5_000) { !installer.note.value.isNullOrBlank() }
+            rule.onNodeWithText("Starting again, the server would not continue").assertExists()
+            shot("model-resume-server-restart")
+            installer.stop()
+            rule.waitUntil(5_000) { !installer.running }
+        } finally {
+            installer.stop()
+            releaseFetch.complete(Unit)
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
     fun installStopBlocksRetryUntilStoreLeavesImporting() {
         val folder = File(context.filesDir, "model-download/ci-import-${System.nanoTime()}")
         val store = kotlinx.coroutines.flow.MutableStateFlow<com.cuscus.ffmpeggui.speech.SpeechModelStore.State>(
