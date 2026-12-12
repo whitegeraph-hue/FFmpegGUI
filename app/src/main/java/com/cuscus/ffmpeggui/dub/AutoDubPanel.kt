@@ -78,6 +78,8 @@ import com.cuscus.ffmpeggui.conversion.AutoDubStatus
 import com.cuscus.ffmpeggui.conversion.AutoDubStep
 import com.cuscus.ffmpeggui.core.dub.DubLanguage
 import com.cuscus.ffmpeggui.ui.expressive.ConnectedChoiceGroup
+import com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress
+import com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi
 import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
 import com.cuscus.ffmpeggui.ui.expressive.PanelHint
 import java.util.Locale
@@ -111,6 +113,11 @@ data class AutoDubUi(
     val onStop: () -> Unit = {},
     val onDismiss: () -> Unit = {},
     val onOpenModels: () -> Unit = {},
+    /**
+     * The voice model coming down from inside the app, with its bytes counted;
+     * null when the panel is to send him to Smart features instead.
+     */
+    val install: ModelInstallUi? = null,
 )
 
 /** What becomes of the video's own voice. */
@@ -164,10 +171,16 @@ fun AutoDubSectionContent(ui: AutoDubUi) {
 
         if (ui.speakers.isEmpty()) {
             PanelHint(stringResource(R.string.autodub_no_voice))
-            FilledTonalButton(onClick = ui.onOpenModels, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.autodub_open_models))
+            val install = ui.install
+            if (install != null) {
+                // The voice comes down here, with the bytes counted, rather than in a browser.
+                ModelInstallProgress(install)
+            } else {
+                FilledTonalButton(onClick = ui.onOpenModels, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.autodub_open_models))
+                }
             }
             return@Column
         }

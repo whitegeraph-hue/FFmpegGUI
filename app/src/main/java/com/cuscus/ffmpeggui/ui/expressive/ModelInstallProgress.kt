@@ -1,0 +1,150 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
+package com.cuscus.ffmpeggui.ui.expressive
+
+import android.text.format.Formatter
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.cuscus.ffmpeggui.R
+import com.cuscus.ffmpeggui.core.model.InstallWeights
+import com.cuscus.ffmpeggui.core.model.ModelInstall
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * A model that comes down from inside the app, and where it has got: the bar
+ * runs 0 to 100 across the whole job (down, unpacked, checked), the line under
+ * it says how much has come and how much is coming, and the stage is named at
+ * the moment it is happening rather than a spinner that says nothing.
+ *
+ * Every feature draws this same card, so a model is got the same way whichever
+ * tool needs it.
+ */
+class ModelInstallUi(
+    /** What is being installed, in words he would use ("Kokoro-82M, 54 voices"). */
+    val title: String,
+    /** What it costs, in words ("about 350 MB"), for the button that starts it. */
+    val sizeText: String,
+    /** Where it has got; null until it is started. */
+    val state: StateFlow<ModelInstall?>,
+    /** Starts the download. */
+    val onStart: () -> Unit,
+    /** Stops it, leaving the phone as it was. */
+    val onCancel: () -> Unit,
+    /** The share of the whole job each stage takes (see [InstallWeights]). */
+    val weights: InstallWeights = InstallWeights.FILES,
+)
+
+@Composable
+fun ModelInstallProgress(ui: ModelInstallUi, enabled: Boolean = true, modifier: Modifier = Modifier) {
+    val install by ui.state.collectAsState()
+    val context = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    val running = install?.running == true
+    PanelCard(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Rounded.Download,
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(28.dp),
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.weight(1f)) {
+                Text(
+                    text = ui.title,
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    color = scheme.onSurface,
+                )
+                Text(
+                    text = when (install) {
+                        null -> stringResource(R.string.smart_download_now, ui.sizeText)
+                        is ModelInstall.Downloading -> stringResource(R.string.smart_model_downloading)
+                        is ModelInstall.Unpacking -> stringResource(R.string.smart_model_importing)
+                        is ModelInstall.Verifying -> stringResource(R.string.work_model_checking)
+                        ModelInstall.Ready -> stringResource(R.string.work_model_ready_title)
+                        is ModelInstall.Failed -> stringResource(R.string.work_model_failed_title)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (running) {
+            val fraction = install?.fraction(ui.weights)
+            if (fraction != null) {
+                LinearWavyProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+            } else {
+                // A server that will not say how big the file is: the bar moves, the words still count.
+                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            val done = install?.doneBytes
+            val total = install?.totalBytes
+            if (done != null && total != null && total > 0) {
+                Text(
+                    text = Formatter.formatShortFileSize(context, done) + " / " + Formatter.formatShortFileSize(context, total),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+            } else if (done != null) {
+                Text(
+                    text = Formatter.formatShortFileSize(context, done),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        }
+        when {
+            running -> OutlinedButton(
+                onClick = ui.onCancel,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.smart_stop), style = MaterialTheme.typography.labelLargeEmphasized)
+            }
+            install is ModelInstall.Ready -> Unit
+            else -> Button(
+                onClick = ui.onStart,
+                enabled = enabled,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    stringResource(R.string.smart_download_now, ui.sizeText),
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                )
+            }
+        }
+        if (install is ModelInstall.Failed) {
+            PanelHint(stringResource(R.string.smart_problem_download))
+        }
+    }
+}

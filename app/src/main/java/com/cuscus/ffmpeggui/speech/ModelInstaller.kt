@@ -1,0 +1,192 @@
+package com.cuscus.ffmpeggui.speech
+
+import android.content.Context
+import android.net.Uri
+import android.util.Log
+import com.cuscus.ffmpeggui.core.model.ModelInstall
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
+import java.io.File
+
+/**
+ * Getting a model onto the phone from inside the app: its files are fetched
+ * with their bytes counted ([ModelFetcher]), and then handed to the store's own
+ * import, which unpacks and checks them exactly as an import from the browser's
+ * files does. Nothing about installing changes; only where the bytes come from.
+ *
+ * Where it has got is published as a [ModelInstall], stage by stage, so every
+ * feature's panel draws the same bar from the same numbers. The phone is left
+ * as it was when it stops, fails or is cancelled: the download lands in a
+ * temporary folder that goes, and the store only takes the model's place once
+ * every file matches what the app pins.
+ */
+class ModelInstaller(context: Context) {
+
+    /** What a model arrives as. */
+    enum class Shape {
+        /** Its own files, one by one, checked as they are taken in. */
+        FILES,
+
+        /** One archive, unpacked on the phone and checked as it is read. */
+        ARCHIVE,
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var job: Job? = null
+
+    private val _state = MutableStateFlow<ModelInstall?>(null)
+
+    /** Where it has got, or null when nothing has been started. */
+    val state: StateFlow<ModelInstall?> = _state.asStateFlow()
+
+    /** True while a model is coming down or being installed. */
+    val running: Boolean get() = job?.isActive == true
+
+    /**
+     * Downloads [downloads] (a name and a URL each, in order) into [temp], then
+     * gives the files to [install] - the store's own import - and follows [store]
+     * until the model is ready or has failed. [expectedBytes] is what the whole
+     * download should come to, for the bar's words when a server will not say.
+     */
+    fun start(
+        downloads: List<Pair<String, String>>,
+        shape: Shape,
+        temp: File,
+        expectedBytes: Long?,
+        store: StateFlow<SpeechModelStore.State>,
+        install: (List<Uri>) -> Unit,
+    ) {
+        if (job?.isActive == true || downloads.isEmpty()) return
+        job = scope.launch {
+            _state.value = ModelInstall.Downloading(
+                doneBytes = 0L,
+                totalBytes = expectedBytes,
+                file = downloads.first().first,
+                fileIndex = 1,
+                fileCount = downloads.size,
+            )
+            try {
+                temp.deleteRecursively()
+                temp.mkdirs()
+                val files = ArrayList<Uri>(downloads.size)
+                downloads.forEachIndexed { index, (name, url) ->
+                    currentCoroutineContext().ensureActive()
+                    val target = File(temp, name)
+                    ModelFetcher.fetch(url, target) { done, total ->
+                        _state.value = ModelInstall.Downloading(
+                            doneBytes = done,
+                            // A server that says nothing is not a reason to show nothing.
+                            totalBytes = total ?: expectedBytes,
+                            file = name,
+                            fileIndex = index + 1,
+                            fileCount = downloads.size,
+                        )
+                    }
+                    files += Uri.fromFile(target)
+                }
+                // The store takes it from here: it unpacks, copies and checks, the way it always has.
+                install(files)
+                follow(store, shape, expectedBytes)
+            } catch (e: CancellationException) {
+                _state.value = ModelInstall.Failed(ModelInstall.Reason.CANCELLED)
+                throw e
+            } catch (e: ModelFetcher.OutOfSpace) {
+                _state.value = ModelInstall.Failed(ModelInstall.Reason.NO_SPACE, e.message)
+            } catch (e: ModelFetcher.Network) {
+                _state.value = ModelInstall.Failed(ModelInstall.Reason.NETWORK, e.message)
+            } catch (e: ModelFetcher.Server) {
+                _state.value = ModelInstall.Failed(ModelInstall.Reason.SERVER, e.message)
+            } catch (e: Exception) {
+                Log.w(TAG, "The model could not be downloaded", e)
+                _state.value = ModelInstall.Failed(ModelInstall.Reason.UNKNOWN, e.message)
+            } finally {
+                temp.deleteRecursively()
+            }
+        }
+    }
+
+    /**
+     * Says it will not start, with [reason]: the card shows it rather than a bar
+     * that never moves (a store that will not take a model without the AI marks,
+     * for one).
+     */
+    fun refuse(reason: ModelInstall.Reason, detail: String? = null) {
+        _state.value = ModelInstall.Failed(reason, detail)
+    }
+
+    /** Stops it; the phone keeps the model it had. */
+    fun stop() {
+        job?.cancel()
+        job = null
+    }
+
+    /** Follows the store's own import from the files arriving to the model being ready. */
+    private suspend fun follow(
+        store: StateFlow<SpeechModelStore.State>,
+        shape: Shape,
+        expectedBytes: Long?,
+    ) = coroutineScope {
+        // A store that will not take the model (the AI marks are not in place, for one)
+        // answers nothing: that is a failure to say, not a bar that never moves.
+        val started = withTimeoutOrNull(START_MS) {
+            store.first {
+                it is SpeechModelStore.State.Importing ||
+                    it is SpeechModelStore.State.Ready ||
+                    it is SpeechModelStore.State.Failed
+            }
+        }
+        if (started == null) {
+            _state.value = ModelInstall.Failed(ModelInstall.Reason.UNKNOWN, "the model was not taken")
+            return@coroutineScope
+        }
+        val watching = launch {
+            store.collect { state ->
+                val importing = state as? SpeechModelStore.State.Importing ?: return@collect
+                val total = expectedBytes ?: 0L
+                val done = ((importing.fraction ?: 0f) * total).toLong()
+                _state.value = if (shape == Shape.ARCHIVE) {
+                    ModelInstall.Unpacking(done, total)
+                } else {
+                    ModelInstall.Verifying(done, total)
+                }
+            }
+        }
+        val ended = store.first { it is SpeechModelStore.State.Ready || it is SpeechModelStore.State.Failed }
+        watching.cancel()
+        _state.value = when (ended) {
+            is SpeechModelStore.State.Ready -> ModelInstall.Ready
+            is SpeechModelStore.State.Failed -> ModelInstall.Failed(reasonOf(ended.problem), ended.problem.name)
+            else -> ModelInstall.Failed(ModelInstall.Reason.UNKNOWN)
+        }
+    }
+
+    private fun reasonOf(problem: SpeechModelStore.Problem): ModelInstall.Reason = when (problem) {
+        SpeechModelStore.Problem.NOT_THE_MODEL,
+        SpeechModelStore.Problem.INCOMPLETE,
+        SpeechModelStore.Problem.HASH_MISMATCH,
+        -> ModelInstall.Reason.WRONG_FILE
+
+        SpeechModelStore.Problem.NO_SPACE -> ModelInstall.Reason.NO_SPACE
+        SpeechModelStore.Problem.DOWNLOAD_FAILED -> ModelInstall.Reason.NETWORK
+        SpeechModelStore.Problem.UNREADABLE -> ModelInstall.Reason.UNKNOWN
+    }
+
+    companion object {
+        private const val TAG = "ModelInstaller"
+
+        /** How long a store is given to start before the card says it did not. */
+        private const val START_MS = 4_000L
+    }
+}

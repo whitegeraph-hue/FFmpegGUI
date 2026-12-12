@@ -94,6 +94,8 @@ import com.cuscus.ffmpeggui.core.model.WatermarkMethod
 import com.cuscus.ffmpeggui.cutout.MaskRefiner
 import com.cuscus.ffmpeggui.cutout.RefineEngine
 import com.cuscus.ffmpeggui.hdr.HdrSources
+import com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress
+import com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi
 import com.cuscus.ffmpeggui.ui.expressive.MorphingContainer
 import com.cuscus.ffmpeggui.ui.expressive.OptionTile
 import com.cuscus.ffmpeggui.ui.expressive.OptionTileRow
@@ -120,6 +122,11 @@ class MagicEraseUi(
     val onStop: () -> Unit,
     val onDismiss: () -> Unit,
     val onOpenSmartFeatures: () -> Unit,
+    /**
+     * The model coming down from inside the app, with its bytes counted; null when
+     * the panel is to send him to Smart features instead.
+     */
+    val install: ModelInstallUi? = null,
 )
 
 internal val LocalMagicErase = staticCompositionLocalOf<MagicEraseUi?> { null }
@@ -196,11 +203,17 @@ fun MagicEraseContent(uri: Uri, enabled: Boolean, onReplace: (Uri) -> Unit) {
 
         if (!modelReady) {
             modelChoice()
-            PanelHint(stringResource(R.string.erase_needs_model))
-            FilledTonalButton(onClick = ui.onOpenSmartFeatures, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.erase_get_model))
+            val install = ui.install
+            if (install != null) {
+                // It comes down here, with the bytes counted, rather than being fetched in a browser.
+                ModelInstallProgress(install, enabled = enabled)
+            } else {
+                PanelHint(stringResource(R.string.erase_needs_model))
+                FilledTonalButton(onClick = ui.onOpenSmartFeatures, shapes = ButtonDefaults.shapes(), modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.erase_get_model))
+                }
             }
             return@Column
         }
