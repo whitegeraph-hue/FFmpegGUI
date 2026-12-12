@@ -45,7 +45,12 @@ import java.io.File
  * handed when Stop arrives, so it is told to stop and given a moment to finish
  * before anything is touched. A model is either installed whole or not at all.
  */
-class ModelInstaller(context: Context, pendingFolder: File? = null) {
+class ModelInstaller internal constructor(
+    context: Context,
+    pendingFolder: File?,
+    private val fetch: suspend (String, File, (Long, Boolean) -> Unit, (Long, Long?) -> Unit) -> Unit,
+) {
+    constructor(context: Context, pendingFolder: File? = null) : this(context, pendingFolder, ModelFetcher::fetch)
 
     private val appContext = context.applicationContext
 
@@ -113,6 +118,11 @@ class ModelInstaller(context: Context, pendingFolder: File? = null) {
     ) {
         if (busy.get() || downloads.isEmpty()) return
         if (!busy.compareAndSet(false, true)) return
+        val folderKey = temp.absoluteFile.normalize().path
+        if (!partsInUse.add(folderKey)) {
+            busy.set(false)
+            return
+        }
         lastTemp = temp
         job = scope.launch {
             // Only an import that was really handed the files may be stopped: stopping a store
@@ -137,7 +147,7 @@ class ModelInstaller(context: Context, pendingFolder: File? = null) {
                     downloads.forEachIndexed { index, (name, url) ->
                         currentCoroutineContext().ensureActive()
                         val target = File(temp, name)
-                        ModelFetcher.fetch(url, target, onResume = { from, restarted ->
+                        fetch(url, target, { from, restarted ->
                             _note.value = when {
                                 from <= 0L -> null
                                 restarted -> appContext.getString(R.string.model_install_restarting)
@@ -205,7 +215,10 @@ class ModelInstaller(context: Context, pendingFolder: File? = null) {
             }
         }.also { runningJob ->
             // Also releases the gate if Stop cancels before the coroutine starts.
-            runningJob.invokeOnCompletion { busy.set(false) }
+            runningJob.invokeOnCompletion {
+                partsInUse.remove(folderKey)
+                busy.set(false)
+            }
         }
     }
 
@@ -217,10 +230,16 @@ class ModelInstaller(context: Context, pendingFolder: File? = null) {
     fun discardParts() {
         if (busy.get()) return
         val temp = lastTemp ?: return
-        temp.deleteRecursively()
-        _partBytes.value = 0L
-        _note.value = null
-        _state.value = null
+        val folderKey = temp.absoluteFile.normalize().path
+        if (!partsInUse.add(folderKey)) return
+        try {
+            temp.deleteRecursively()
+            _partBytes.value = bytesIn(temp)
+            _note.value = null
+            _state.value = null
+        } finally {
+            partsInUse.remove(folderKey)
+        }
     }
 
     /**
@@ -296,6 +315,7 @@ class ModelInstaller(context: Context, pendingFolder: File? = null) {
 
     companion object {
         private const val TAG = "ModelInstaller"
+        private val partsInUse = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
         /** How long a store is given to start before the card says it did not. */
         private const val START_MS = 4_000L

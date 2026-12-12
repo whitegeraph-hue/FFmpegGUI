@@ -110,6 +110,7 @@ class ExportSmokeTest {
     }
 
     @Test
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun previewReportsSameMediaAtOneTwoFourAndEightClips() {
         val first = File(context.cacheDir, "ci-preview-bench.mp4")
         testAssets.open("ci-test-video.mp4").use { src -> first.outputStream().use { src.copyTo(it) } }
