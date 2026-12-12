@@ -112,6 +112,7 @@ import com.cuscus.ffmpeggui.withSpan
 import com.cuscus.ffmpeggui.core.editing.BeatTrack
 import com.cuscus.ffmpeggui.core.editing.CutRange
 import com.cuscus.ffmpeggui.core.editing.FollowCropTrack
+import com.cuscus.ffmpeggui.core.editing.AnalysisWindow
 import com.cuscus.ffmpeggui.core.editing.PauseCuts
 import com.cuscus.ffmpeggui.core.editing.SceneDetect
 import com.cuscus.ffmpeggui.core.editing.TranscriptEdits
@@ -4286,12 +4287,29 @@ class ConversionViewModel(
      * file's words are needed: when it was not listened to yet the status says
      * so (the panel's button then starts the listening, see generateSubtitles).
      */
-    fun findPauseCuts(minPauseMs: Long = 700L) {
+    private fun Timeline.analysisWindow(clipId: String): AnalysisWindow? {
+        val index = indexOf(clipId)
+        val clip = clips.getOrNull(index) ?: return null
+        if (clip.lengthMs <= 0L) return null
+        return AnalysisWindow(clip.startMs, clip.lengthMs, startOf(index))
+    }
+
+    private var pauseCutsTimeline: Timeline? = null
+
+    fun findPauseCuts(minPauseMs: Long = 700L, clipId: String? = null) {
         val features = smart ?: return
         if (pauseCutsJob?.isActive == true) return
         val settings = _settings.value
-        val source = settings.source(EditorSource.MAIN_ID) ?: return
-        val words = settings.spokenWords[EditorSource.MAIN_ID]
+        val timeline = settings.timeline
+        val window = clipId?.let { timeline.analysisWindow(it) }
+        if (clipId != null && window == null) {
+            _pauseCuts.value = PauseCutsStatus.Failed
+            return
+        }
+        val sourceId = if (clipId == null) EditorSource.MAIN_ID else timeline.clips[timeline.indexOf(clipId)].sourceId
+        val source = settings.source(sourceId) ?: return
+        val words = settings.spokenWords[sourceId]
+        pauseCutsTimeline = timeline
         if (words == null) {
             _pauseCuts.value = PauseCutsStatus.NeedsWords
             return
@@ -4303,15 +4321,20 @@ class ConversionViewModel(
         pauseCutsJob = viewModelScope.launch {
             _pauseCuts.value = PauseCutsStatus.Working
             try {
-                val silences = features.editAnalysis.silencesOf(source.uri.toString(), source.info?.durationMs ?: 0L)
+                val durationMs = window?.lengthMs ?: source.info?.durationMs ?: 0L
+                val silences = features.editAnalysis.silencesOf(source.uri.toString(), durationMs, window = window)
+                if (_settings.value.timeline != timeline) {
+                    _pauseCuts.value = PauseCutsStatus.Idle
+                    return@launch
+                }
                 if (silences == null) {
                     _pauseCuts.value = PauseCutsStatus.Failed
                     return@launch
                 }
-                val durationMs = source.info?.durationMs ?: 0L
-                val cuts = PauseCuts.suggest(words, silences, durationMs, minPauseMs = minPauseMs)
-                    .ontoTimeline()
-                    .normalized(_settings.value.timeline.durationMs, minGapMs = 120L)
+                val localWords = window?.wordsOnWindow(words) ?: words
+                val suggestions = PauseCuts.suggest(localWords, silences, durationMs, minPauseMs = minPauseMs)
+                val cuts = if (window != null) window.cutsOnTimeline(suggestions)
+                    else suggestions.ontoTimeline().normalized(timeline.durationMs, minGapMs = 120L)
                 _pauseCuts.value = PauseCutsStatus.Ready(cuts, cuts.indices.toSet())
             } catch (e: CancellationException) {
                 if (_pauseCuts.value is PauseCutsStatus.Working) _pauseCuts.value = PauseCutsStatus.Idle
@@ -4338,7 +4361,7 @@ class ConversionViewModel(
         val ready = _pauseCuts.value as? PauseCutsStatus.Ready ?: return
         val chosen = ready.chosen.sorted().mapNotNull { ready.cuts.getOrNull(it) }
         _pauseCuts.value = PauseCutsStatus.Idle
-        if (chosen.isEmpty()) return
+        if (chosen.isEmpty() || _settings.value.timeline != pauseCutsTimeline) return
         editTimeline { timeline -> timeline.withoutRanges(chosen) { newId() } }
     }
 
@@ -4354,20 +4377,36 @@ class ConversionViewModel(
     }
 
     /** Finds where the main file's scenes change, as split points to tick. */
-    fun findSceneSplits(threshold: Double = SceneDetect.DEFAULT_THRESHOLD) {
+    private var sceneSplitsTimeline: Timeline? = null
+
+    fun findSceneSplits(threshold: Double = SceneDetect.DEFAULT_THRESHOLD, clipId: String? = null) {
         val features = smart ?: return
         if (sceneSplitsJob?.isActive == true) return
-        val source = _settings.value.source(EditorSource.MAIN_ID) ?: return
+        val settings = _settings.value
+        val timeline = settings.timeline
+        val window = clipId?.let { timeline.analysisWindow(it) }
+        if (clipId != null && window == null) {
+            _sceneSplits.value = SceneSplitsStatus.Failed
+            return
+        }
+        val sourceId = if (clipId == null) EditorSource.MAIN_ID else timeline.clips[timeline.indexOf(clipId)].sourceId
+        val source = settings.source(sourceId) ?: return
+        sceneSplitsTimeline = timeline
+        val mapPoint: (Long) -> Long? = if (window == null) ::filePointOntoTimeline else window::pointOnTimeline
         if (source.isStill) return
         sceneSplitsJob = viewModelScope.launch {
             _sceneSplits.value = SceneSplitsStatus.Working
             try {
-                val scenes = features.editAnalysis.sceneChangesOf(source.uri.toString(), threshold)
+                val scenes = features.editAnalysis.sceneChangesOf(source.uri.toString(), threshold, window)
+                if (_settings.value.timeline != timeline) {
+                    _sceneSplits.value = SceneSplitsStatus.Idle
+                    return@launch
+                }
                 if (scenes == null) {
                     _sceneSplits.value = SceneSplitsStatus.Failed
                     return@launch
                 }
-                val points = scenes.mapNotNull(::filePointOntoTimeline).distinct().sorted()
+                val points = scenes.mapNotNull(mapPoint).distinct().sorted()
                     .filter { _settings.value.timeline.canSplitAt(it) }
                 _sceneSplits.value = SceneSplitsStatus.Ready(points, points.indices.toSet())
             } catch (e: CancellationException) {
@@ -4395,26 +4434,42 @@ class ConversionViewModel(
         val ready = _sceneSplits.value as? SceneSplitsStatus.Ready ?: return
         val chosen = ready.chosen.sorted().mapNotNull { ready.points.getOrNull(it) }
         _sceneSplits.value = SceneSplitsStatus.Idle
-        if (chosen.isEmpty()) return
+        if (chosen.isEmpty() || _settings.value.timeline != sceneSplitsTimeline) return
         editTimeline { timeline -> timeline.splitAtAll(chosen) { newId() } }
     }
 
     /** Finds the beats of the main file's sound, to snap edits to. */
-    fun findBeats() {
+    private var beatsTimeline: Timeline? = null
+
+    fun findBeats(clipId: String? = null) {
         val features = smart ?: return
         if (beatsJob?.isActive == true) return
-        val source = _settings.value.source(EditorSource.MAIN_ID) ?: return
+        val settings = _settings.value
+        val timeline = settings.timeline
+        val window = clipId?.let { timeline.analysisWindow(it) }
+        if (clipId != null && window == null) {
+            _beats.value = BeatsStatus.Failed
+            return
+        }
+        val sourceId = if (clipId == null) EditorSource.MAIN_ID else timeline.clips[timeline.indexOf(clipId)].sourceId
+        val source = settings.source(sourceId) ?: return
+        beatsTimeline = timeline
+        val mapPoint: (Long) -> Long? = if (window == null) ::filePointOntoTimeline else window::pointOnTimeline
         if (source.isStill || source.info?.hasAudio == false) return
         beatsJob = viewModelScope.launch {
             _beats.value = BeatsStatus.Working
             try {
-                val found = features.editAnalysis.beatsOf(source.uri.toString(), source.info?.durationMs ?: 0L)
+                val found = features.editAnalysis.beatsOf(source.uri.toString(), source.info?.durationMs ?: 0L, window = window)
+                if (_settings.value.timeline != timeline) {
+                    _beats.value = BeatsStatus.Idle
+                    return@launch
+                }
                 if (found == null || found.beatsMs.isEmpty()) {
                     _beats.value = BeatsStatus.Failed
                     return@launch
                 }
-                val beats = found.beatsMs.mapNotNull(::filePointOntoTimeline).distinct().sorted()
-                val onsets = found.onsetsMs.mapNotNull(::filePointOntoTimeline).distinct().sorted()
+                val beats = found.beatsMs.mapNotNull(mapPoint).distinct().sorted()
+                val onsets = found.onsetsMs.mapNotNull(mapPoint).distinct().sorted()
                 if (beats.isEmpty()) {
                     _beats.value = BeatsStatus.Failed
                 } else {
@@ -4445,10 +4500,12 @@ class ConversionViewModel(
      * so snapping new splits to it still works afterwards.
      */
     fun applyBeatCuts() {
+        if (_settings.value.timeline != beatsTimeline) return
         val ready = _beats.value as? BeatsStatus.Ready ?: return
         val at = ready.chosen.sorted().map(ready.beatsMs::get).filter(_settings.value.timeline::canSplitAt)
         if (at.isEmpty()) return
         editTimeline { timeline -> timeline.splitAtAll(at) { newId() } }
+        beatsTimeline = _settings.value.timeline
     }
 
     fun dismissBeats() {

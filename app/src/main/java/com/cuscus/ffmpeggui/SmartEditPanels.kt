@@ -51,17 +51,17 @@ class SmartEditUi(
     val followCropSamples: List<androidx.compose.ui.graphics.ImageBitmap>? = null,
     /** The sequence plays clips of files other than the main one alone: the reframe cannot apply. */
     val followCropNotMainOnly: Boolean = false,
-    val onFindPauseCuts: () -> Unit = {},
+    val onFindPauseCuts: (String?) -> Unit = {},
     val onTogglePauseCut: (Int) -> Unit = {},
     val onApplyPauseCuts: () -> Unit = {},
     val onDismissPauseCuts: () -> Unit = {},
     /** Starts listening to the video (its words are needed for the pause cuts). */
     val onListen: () -> Unit = {},
-    val onFindSceneSplits: () -> Unit = {},
+    val onFindSceneSplits: (String?) -> Unit = {},
     val onToggleSceneSplit: (Int) -> Unit = {},
     val onApplySceneSplits: () -> Unit = {},
     val onDismissSceneSplits: () -> Unit = {},
-    val onFindBeats: () -> Unit = {},
+    val onFindBeats: (String?) -> Unit = {},
     val onToggleBeat: (Int) -> Unit = {},
     val onSnapToBeats: (Boolean) -> Unit = {},
     val onApplyBeatCuts: () -> Unit = {},
@@ -101,12 +101,12 @@ private fun CutRow(text: String, chosen: Boolean, onToggle: () -> Unit) {
 
 /** The pause-and-filler cut tool: finds the quiet and the hesitations, cuts the ticked ones. */
 @Composable
-fun PauseCutsPanel(ui: SmartEditUi) {
+fun PauseCutsPanel(ui: SmartEditUi, clipId: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = smartPanelModifier) {
         when (val status = ui.pauseCuts) {
             PauseCutsStatus.Idle -> PanelCard {
                 SmartNote(stringResource(R.string.smart_cuts_intro))
-                Button(onClick = ui.onFindPauseCuts, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { ui.onFindPauseCuts(clipId) }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.smart_cuts_find))
                 }
             }
@@ -122,7 +122,7 @@ fun PauseCutsPanel(ui: SmartEditUi) {
             }
             PauseCutsStatus.Failed -> PanelCard {
                 SmartNote(stringResource(R.string.smart_cuts_failed))
-                OutlinedButton(onClick = ui.onFindPauseCuts, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { ui.onFindPauseCuts(clipId) }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.smart_retry))
                 }
             }
@@ -179,12 +179,12 @@ private fun cutLabel(cut: CutRange): String = stringResource(
 
 /** The scene-split tool: a cut wherever the picture changes completely. */
 @Composable
-fun SceneSplitsPanel(ui: SmartEditUi) {
+fun SceneSplitsPanel(ui: SmartEditUi, clipId: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = smartPanelModifier) {
         when (val status = ui.sceneSplits) {
             SceneSplitsStatus.Idle -> PanelCard {
                 SmartNote(stringResource(R.string.smart_scenes_intro))
-                Button(onClick = ui.onFindSceneSplits, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { ui.onFindSceneSplits(clipId) }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.smart_scenes_find))
                 }
             }
@@ -194,7 +194,7 @@ fun SceneSplitsPanel(ui: SmartEditUi) {
             }
             SceneSplitsStatus.Failed -> PanelCard {
                 SmartNote(stringResource(R.string.smart_scenes_failed))
-                OutlinedButton(onClick = ui.onFindSceneSplits, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { ui.onFindSceneSplits(clipId) }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.smart_retry))
                 }
             }
@@ -234,12 +234,12 @@ fun SceneSplitsPanel(ui: SmartEditUi) {
 
 /** The beat tool: finds the music's beat, snaps splits to it and cuts on it. */
 @Composable
-fun BeatsPanel(ui: SmartEditUi) {
+fun BeatsPanel(ui: SmartEditUi, clipId: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = smartPanelModifier) {
         when (val status = ui.beats) {
             BeatsStatus.Idle -> PanelCard {
                 SmartNote(stringResource(R.string.smart_beats_intro))
-                Button(onClick = ui.onFindBeats, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { ui.onFindBeats(clipId) }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.smart_beats_find))
                 }
             }
@@ -249,7 +249,7 @@ fun BeatsPanel(ui: SmartEditUi) {
             }
             BeatsStatus.Failed -> PanelCard {
                 SmartNote(stringResource(R.string.smart_beats_failed))
-                OutlinedButton(onClick = ui.onFindBeats, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { ui.onFindBeats(clipId) }, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.smart_retry))
                 }
             }

@@ -1736,7 +1736,17 @@ fun ConfigScreen(
             clips = timeline.clips.mapIndexed { index, one -> one.id to stringResource(R.string.scope_clip, index + 1) },
             selected = scopeClipId,
             enabled = true,
-            onSelect = { picked -> selectClip(picked) },
+            onSelect = { picked ->
+                if (picked != scopeClipId) {
+                    when (selectedTool) {
+                        EditorTool.SMART_CUTS -> smartEdit.onDismissPauseCuts()
+                        EditorTool.SMART_SCENES -> smartEdit.onDismissSceneSplits()
+                        EditorTool.SMART_BEATS -> smartEdit.onDismissBeats()
+                        else -> Unit
+                    }
+                    selectClip(picked)
+                }
+            },
         )
     }
 
@@ -1774,32 +1784,35 @@ fun ConfigScreen(
             rounded = side,
         ) {
             when (tool) {
-                EditorTool.TRIM_ALL -> WholeTrimPanel(
-                    timeline = timeline,
-                    sources = sources,
-                    trimStartMs = trimStartMs,
-                    trimEndMs = trimEndMs,
-                    revision = historyRevision,
-                    onSeekPlaying = seekPreview,
-                    onTrimWindow = onTrimWindow,
-                    waveformOf = if (audioMode) ({ uri: Uri -> timelineState.waveform(uri) }) else null,
-                )
-                EditorTool.CLIP_TRIM -> {
-                    val clip = selectedClip
-                    val source = clip?.let { c -> sources.firstOrNull { it.id == c.sourceId } }
-                    if (clip != null && source != null) {
-                        ClipTrimPanel(
-                            clip = clip,
-                            source = source,
-                            clipStartPlayingMs = playingStartOf(clip.id),
-                            cutIntoMs = playingClips.firstOrNull { it.id == clip.id }
-                                ?.let { (it.startMs - clip.startMs).coerceAtLeast(0L) } ?: 0L,
+                EditorTool.TRIM_ALL, EditorTool.CLIP_TRIM -> {
+                    if (scopeClipId == null) {
+                        WholeTrimPanel(
+                            timeline = timeline,
+                            sources = sources,
+                            trimStartMs = trimStartMs,
+                            trimEndMs = trimEndMs,
                             revision = historyRevision,
-                            onTrimClip = { startMs, endMs -> onTrimClip(clip.id, startMs, endMs) },
                             onSeekPlaying = seekPreview,
-                            soundOnly = audioMode,
-                            waveform = if (audioMode) timelineState.waveform(source.uri) else null,
+                            onTrimWindow = onTrimWindow,
+                            waveformOf = if (audioMode) ({ uri: Uri -> timelineState.waveform(uri) }) else null,
                         )
+                    } else {
+                        val clip = selectedClip
+                        val source = clip?.let { c -> sources.firstOrNull { it.id == c.sourceId } }
+                        if (clip != null && source != null) {
+                            ClipTrimPanel(
+                                clip = clip,
+                                source = source,
+                                clipStartPlayingMs = playingStartOf(clip.id),
+                                cutIntoMs = playingClips.firstOrNull { it.id == clip.id }
+                                    ?.let { (it.startMs - clip.startMs).coerceAtLeast(0L) } ?: 0L,
+                                revision = historyRevision,
+                                onTrimClip = { startMs, endMs -> onTrimClip(clip.id, startMs, endMs) },
+                                onSeekPlaying = seekPreview,
+                                soundOnly = audioMode,
+                                waveform = if (audioMode) timelineState.waveform(source.uri) else null,
+                            )
+                        }
                     }
                 }
                 EditorTool.GIF -> GifSettingsContent(gif = gif, videoWidth = gifVideoWidth, onGif = onGif)
@@ -1888,9 +1901,9 @@ fun ConfigScreen(
                         durationMs = clock.outputDurationMs,
                     )
                 }
-                EditorTool.SMART_CUTS -> PauseCutsPanel(smartEdit)
-                EditorTool.SMART_SCENES -> SceneSplitsPanel(smartEdit)
-                EditorTool.SMART_BEATS -> BeatsPanel(smartEdit)
+                EditorTool.SMART_CUTS -> PauseCutsPanel(smartEdit, scopeClipId)
+                EditorTool.SMART_SCENES -> SceneSplitsPanel(smartEdit, scopeClipId)
+                EditorTool.SMART_BEATS -> BeatsPanel(smartEdit, scopeClipId)
                 EditorTool.SMART_FOLLOW_CROP -> FollowCropPanel(smartEdit)
                 EditorTool.AUDIO_PITCH -> AudioPitchContent(audioEffects, onAudioEffects)
                 EditorTool.AUDIO_EQ -> AudioEqualizerContent(fxEffects, fxChange)

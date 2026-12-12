@@ -34,9 +34,9 @@ object SceneDetect {
      * The command that logs the frames where the picture changes by more than
      * [threshold] (0..1; lower finds more changes). No output file is made.
      */
-    fun command(input: String, threshold: Double = DEFAULT_THRESHOLD) = FfmpegCommand(
-        listOf(
-            "-hide_banner", "-nostats", "-i", input,
+    fun command(input: String, threshold: Double = DEFAULT_THRESHOLD, window: AnalysisWindow? = null) = FfmpegCommand(
+        listOf("-hide_banner", "-nostats") + window.readArgs() + listOf(
+            "-i", input,
             // The comma inside gt() is escaped for the filter graph; the whole
             // graph is one argument, no shell is involved.
             "-vf", "select=gt(scene\\,$threshold),showinfo",
