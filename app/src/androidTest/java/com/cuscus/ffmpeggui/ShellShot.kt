@@ -63,6 +63,9 @@ object Ui {
     private fun find(text: String): android.view.accessibility.AccessibilityNodeInfo? =
         all().firstOrNull { label(it).contains(text, ignoreCase = true) }
 
+    /** Whether the node showing [text] says it is selected; null when there is no such node. */
+    fun selected(text: String): Boolean? = find(text)?.isSelected
+
     fun waitFor(text: String, timeoutMs: Long): Boolean {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {

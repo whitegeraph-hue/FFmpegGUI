@@ -11,6 +11,11 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import com.cuscus.ffmpeggui.ui.expressive.PolygonShape
 import com.cuscus.ffmpeggui.ui.expressive.springPress
 import android.content.Context
@@ -141,6 +146,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /*
  * The editor's timeline, laid out like the mobile video editors people know:
@@ -1608,6 +1614,61 @@ fun EditorTimeline(
                 topLeft = Offset(centre - grip.width / 2f, 2.dp.toPx()),
                 size = grip,
                 cornerRadius = CornerRadius(grip.width / 2f),
+            )
+        }
+
+        // Each clip as a node of its own, laid over the drawn strip: the strip is one
+        // Canvas, so without these a screen reader finds the ruler and the tools but not
+        // one clip, and nothing (no reader, no test) can put a finger on a clip. Invisible
+        // and with no pointer input of its own: the drawing and the taps above are as they
+        // were, and the node is only there for whoever cannot see the strip.
+        timeline.clips.forEachIndexed { index, clip ->
+            val start = starts.getOrNull(index) ?: return@forEachIndexed
+            val length = clip.lengthMs
+            if (length <= 0L) return@forEachIndexed
+            val spoken = if (length % 1000L == 0L) {
+                stringResource(R.string.value_seconds, (length / 1000L).toInt())
+            } else {
+                stringResource(R.string.value_seconds_decimal, String.format(Locale.getDefault(), "%.1f", length / 1000f))
+            }
+            val described = stringResource(R.string.timeline_clip_node, index + 1, timeline.clips.size, spoken)
+            val selectLabel = stringResource(R.string.timeline_clip_select)
+            Box(
+                modifier = Modifier
+                    // Where the clip is now: the strip moves under a still playhead, so the
+                    // place is worked out as it is laid out, not once when it was composed.
+                    .offset {
+                        val zoom = viewState.zoom.value
+                        val at = currentTrimStart + playback.playheadMs.longValue
+                        IntOffset((widthPx / 2f + ((start - at) * zoom)).roundToInt(), trackTop.roundToInt())
+                    }
+                    .layout { measurable, constraints ->
+                        val zoom = viewState.zoom.value
+                        val wide = (length * zoom).roundToInt().coerceIn(1, constraints.maxWidth.coerceAtLeast(1))
+                        val tall = trackHeight.roundToInt().coerceAtLeast(1)
+                        val placeable = measurable.measure(Constraints.fixed(wide, tall))
+                        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                    }
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = described
+                        role = Role.Button
+                        selected = clip.id == selectedClipId
+                        // What a tap on the strip does: the clip is selected, and the playhead
+                        // is brought into it, so the ends of it are one tap away.
+                        onClick(label = selectLabel) {
+                            onSelectClip(clip.id)
+                            val now = currentTrimStart + playback.playheadMs.longValue
+                            val left = start
+                            val right = start + length
+                            val target = when {
+                                now < left -> left
+                                now >= right -> (right - LAST_FRAME_MS).coerceAtLeast(left)
+                                else -> null
+                            }
+                            if (target != null) onScrub(target)
+                            true
+                        }
+                    },
             )
         }
 
