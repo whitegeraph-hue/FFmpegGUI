@@ -13,6 +13,7 @@ import com.cuscus.ffmpeggui.core.provenance.RiffXmp
 import com.cuscus.ffmpeggui.core.provenance.Xmp
 import com.cuscus.ffmpeggui.core.voice.WavWriter
 import com.cuscus.ffmpeggui.marking.MarkEngine
+import com.cuscus.ffmpeggui.marking.MarkingGate
 import com.cuscus.ffmpeggui.speech.AiKernels
 import com.cuscus.ffmpeggui.speech.ModelSlot
 import com.k2fsa.sherpa.onnx.OfflineTts
@@ -98,8 +99,8 @@ class DubEngine(
         }
         if (said.isEmpty()) throw NothingToSay()
         try {
-            // The AI marks first: without them no line is said (and the voice is not even loaded).
-            if (!marker.ready) throw MarkEngine.Missing()
+            // The AI marks are not written any more (see MarkingGate.WRITES).
+            if (MarkingGate.WRITES && !marker.ready) throw MarkEngine.Missing()
             val (spoken, rate) = slot.run {
                 val tts = load(speaker)
                 val sid = sid(speaker)
@@ -127,9 +128,9 @@ class DubEngine(
                 }
                 clips to rate
             }
-            // The voice is let go of by now. Each line gets its invisible AI mark (AudioSeal), checked
-            // on all of them together; then the lines are laid into the file.
-            val clips = marker.markSpeech(spoken, rate)
+            // The voice is let go of by now. Each line used to get its invisible AI mark
+            // (AudioSeal); the marks are cancelled (MarkingGate.WRITES), so the lines go in as said.
+            val clips = if (MarkingGate.WRITES) marker.markSpeech(spoken, rate) else spoken
             val durations = clips.map { it.size * 1000L / rate }
             val starts = DubTiming.place(said, durations)
             val first = starts.first()
@@ -174,14 +175,14 @@ class DubEngine(
 
     /** A few words said by [speaker], to hear it: a WAV file in the cache. */
     suspend fun sample(speaker: DubSpeaker, text: String, speed: Float): File = withContext(Dispatchers.Default) {
-        if (!marker.ready) throw MarkEngine.Missing()
+        if (MarkingGate.WRITES && !marker.ready) throw MarkEngine.Missing()
         val (samples, rate) = slot.run {
             val tts = load(speaker)
             val audio = tts.generate(DubTiming.oneBreath(text), sid(speaker), speed)
             audio.samples to audio.sampleRate
         }
-        // Even what is only heard here carries the mark: everything a model says does.
-        val marked = marker.markSpeech(listOf(samples), rate).first()
+        // What is only heard here used to carry the mark too; the marks are cancelled.
+        val marked = if (MarkingGate.WRITES) marker.markSpeech(listOf(samples), rate).first() else samples
         val file = File(appContext.cacheDir, "dub-sample.wav")
         WavWriter(file, 1, rate, comment = AI_COMMENT).use { it.write(marked, marked.size) }
         file

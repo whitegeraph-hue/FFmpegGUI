@@ -224,10 +224,16 @@ class AppContainer(
             fonts = fontProvider,
             hdrMaker = AndroidHdrPictureMaker(stillGainMaps),
             glyphs = glyphAtlas,
-            // A dub's export gets AudioSeal's mark on its whole sound (the models load only then).
-            soundSealer = object : com.cuscus.ffmpeggui.core.provenance.SoundSeal.SoundSealer {
-                override suspend fun seal(input: java.io.File, output: java.io.File, onProgress: (Float) -> Unit) =
-                    com.cuscus.ffmpeggui.marking.SoundSealer(smartFeatures.marker).seal(input, output, onProgress)
+            // A dub's export used to get AudioSeal's mark on its whole sound. The marks are
+            // cancelled (MarkingGate.WRITES), so no sealer is handed to the engine at all and
+            // the export's sound goes out as it was made.
+            soundSealer = if (com.cuscus.ffmpeggui.marking.MarkingGate.WRITES) {
+                object : com.cuscus.ffmpeggui.core.provenance.SoundSeal.SoundSealer {
+                    override suspend fun seal(input: java.io.File, output: java.io.File, onProgress: (Float) -> Unit) =
+                        com.cuscus.ffmpeggui.marking.SoundSealer(smartFeatures.marker).seal(input, output, onProgress)
+                }
+            } else {
+                null
             },
         )
 }

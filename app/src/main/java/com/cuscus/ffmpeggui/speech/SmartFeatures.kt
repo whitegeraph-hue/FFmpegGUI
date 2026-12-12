@@ -87,8 +87,14 @@ class SmartFeatures(
 
     /** What the dub and eraser models deleted at this start for want of the marks were, not yet shown to the user. */
     private val _cleared = MutableStateFlow(
-        runCatching { MarkingSweep.sweep(app, markersReady) }.onFailure { Log.w(TAG, "Could not check the models against the AI marks", it) }
-            .let { MarkingSweep.pending(app) },
+        // The marks are cancelled (MarkingGate.WRITES): a dub or eraser model is no longer
+        // deleted for want of them.
+        if (MarkingGate.WRITES) {
+            runCatching { MarkingSweep.sweep(app, markersReady) }.onFailure { Log.w(TAG, "Could not check the models against the AI marks", it) }
+                .let { MarkingSweep.pending(app) }
+        } else {
+            emptyList()
+        },
     )
 
     /** The models deleted for want of the AI marks, not yet shown (ModelsClearedDialog). */
