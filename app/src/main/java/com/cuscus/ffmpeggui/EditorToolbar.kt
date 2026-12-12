@@ -511,7 +511,10 @@ fun ToolPanel(
                     Spacer(modifier = Modifier.width(10.dp))
                     // The picker takes its share of the header and scrolls inside it: with one
                     // chip it sat squeezed against the title, with four it needs the room.
-                    Box(modifier = Modifier.weight(1f)) { scopePicker() }
+                    // Two shares of the header against the title's one: with one share the row
+                    // showed a single chip and a sliver of the next, which is no use with four
+                    // clips. The title keeps its ellipsis and gives the rest to the chips.
+                    Box(modifier = Modifier.weight(2f)) { scopePicker() }
                 } else if (scope != null) {
                     Spacer(modifier = Modifier.width(10.dp))
                     Box(
