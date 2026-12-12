@@ -161,14 +161,14 @@ class EditorPreviewPlayer(context: Context, prewarmVideo: Boolean = true) {
     private val incomingTap = liveAudio.spectrum.tap()
     private val reverseTap = liveAudio.spectrum.tap()
 
-    @Volatile private var hasShortAudioClip = false
+    @Volatile private var shortClipPcmCapMs: Long? = null
 
     val videoPlayer: ExoPlayer = processingPlayer(
         context,
         AudioEffectsProcessor({ liveAudio.stages }, liveAudio.meter, videoTap),
         prewarm = prewarmVideo,
         tap = videoTap,
-        shortClips = { hasShortAudioClip },
+        shortClipPcmCapMs = { shortClipPcmCapMs },
     ).apply {
         // It does not repeat on its own: the output clock starts the video over (see drive).
         // On repeat, the prewarmed second decoder got the first clip ready as the "next" one
@@ -414,7 +414,9 @@ class EditorPreviewPlayer(context: Context, prewarmVideo: Boolean = true) {
         val previousOutputMs = if (clips.isEmpty()) startOutputMs else currentOutputMs()
         startOutputMs = 0L
 
-        hasShortAudioClip = newClips.any { !it.isStill && it.expectedLengthMs in 1L..SHORT_AUDIO_CLIP_MS }
+        shortClipPcmCapMs = newClips.asSequence().filterNot { it.isStill }.map { it.expectedLengthMs }
+            .filter { it in 1L..SHORT_AUDIO_CLIP_MS }.minOrNull()
+            ?.let { (it - BUFFER_END_MARGIN_MS).coerceIn(0L, MAX_SHORT_CLIP_BUFFER_MS) }
         clips = newClips
         if (diagnosing) DebugBench.testUri = newClips.firstOrNull()?.uri
         lengths = newClips.map { it.expectedLengthMs }.toMutableList()
@@ -1068,6 +1070,8 @@ class EditorPreviewPlayer(context: Context, prewarmVideo: Boolean = true) {
     private companion object {
         const val TAG = "PreviewPlayer"
         const val SHORT_AUDIO_CLIP_MS = 3000L
+        const val BUFFER_END_MARGIN_MS = 250L
+        const val MAX_SHORT_CLIP_BUFFER_MS = 1750L
 
         /** How many times in a row a failed player is prepared again (see recover). */
         const val MAX_RECOVERIES = 3

@@ -65,7 +65,11 @@ class EditorOpenScreenshotTest {
         try {
             ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {
                 // ACTION_VIEW tests bypass onboarding; a fresh launch to Home does not.
-                if (Ui.waitFor("Skip", 5000)) Ui.tap("Skip")
+                if (Ui.waitFor("Skip", 5000)) {
+                    assertTrue("could not skip intro pages", Ui.tap("Skip"))
+                    assertTrue("onboarding summary missing", Ui.waitFor("Start creating", 10000))
+                    assertTrue("could not finish onboarding", Ui.tap("Start creating"))
+                }
                 var found = Ui.waitFor(name, 8_000)
                 repeat(5) {
                     if (!found) {
