@@ -1236,6 +1236,10 @@ fun ConfigScreen(
             item(EditorTool.COLOR, clip.id),
             item(EditorTool.DETAILS, clip.id),
             item(EditorTool.KEY, clip.id),
+            // The watermark on the clip he has selected: without this the panel can only be
+            // reached from the row that shows when nothing is selected, and then there is no
+            // clip to scope it to, so "This clip" could never be picked.
+            item(EditorTool.WATERMARK, clip.id),
             item(EditorTool.FADE, clip.id),
             item(EditorTool.TRANSITION, clip.id),
         ) + if(selectedClipIsStill)emptyList()else listOf(
