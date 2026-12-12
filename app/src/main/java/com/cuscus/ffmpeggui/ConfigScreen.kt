@@ -324,6 +324,8 @@ fun ConfigScreen(
     reversedSounds: ReversedSounds = ReversedSounds(),
     // The dub in one go: listen, translate, set the voice apart, dub
     autoDub: com.cuscus.ffmpeggui.dub.AutoDubUi = com.cuscus.ffmpeggui.dub.AutoDubUi(),
+    /** Where the dub is made: the selected clip (with its place on the timeline) or the whole video. */
+    onDubScope: (com.cuscus.ffmpeggui.dub.DubScopeChoice, Int?) -> Unit = { _, _ -> },
     // Stream copy
     useStreamCopy: Boolean = false,
     onUseStreamCopy: (Boolean) -> Unit = {},
@@ -504,6 +506,16 @@ fun ConfigScreen(
         }
     }
     val scopeClipId = selectedClip?.id
+    // Where the dub is made: the clip he selected, or the whole video. The label under the two
+    // choices is the clip's place on the finished video, in the words the timeline uses.
+    var dubScopeChoice by rememberSaveable { mutableStateOf(com.cuscus.ffmpeggui.dub.DubScopeChoice.WHOLE) }
+    val dubClipLabel = selectedClip?.let { clip ->
+        val from = timeline.startOf(selectedIndex)
+        "This clip: ${com.cuscus.ffmpeggui.dub.clockText(from)} to ${com.cuscus.ffmpeggui.dub.clockText(from + clip.lengthMs)}"
+    }
+    LaunchedEffect(dubScopeChoice, selectedIndex) {
+        onDubScope(dubScopeChoice, selectedIndex.takeIf { it >= 0 })
+    }
     val scopeEffects = selectedClip?.let { it.effects.at(keyMsOf(it)) } ?: wholeEffects
     // Changes go through the keyframes: what something with keyframes animates is put in the
     // keyframe at the playhead (see Keyframing.kt).
@@ -2434,7 +2446,16 @@ fun ConfigScreen(
                     onResetManualMode = onResetManualMode,
                 )
                 EditorTool.SUBTITLE -> SubtitleSectionContent(subtitles, onSeekLine = seekToSaid)
-                EditorTool.AUTO_DUB -> com.cuscus.ffmpeggui.dub.AutoDubSectionContent(autoDub)
+                EditorTool.AUTO_DUB -> com.cuscus.ffmpeggui.dub.AutoDubSectionContent(
+                    autoDub.copy(
+                        scope = dubScopeChoice,
+                        clipLabel = dubClipLabel,
+                        onScope = { choice ->
+                            dubScopeChoice = choice
+                            onDubScope(choice, selectedIndex.takeIf { it >= 0 })
+                        },
+                    ),
+                )
                 EditorTool.REMUX -> RemuxSectionContent(
                     useStreamCopy = useStreamCopy,
                     onUseStreamCopy = onUseStreamCopy,

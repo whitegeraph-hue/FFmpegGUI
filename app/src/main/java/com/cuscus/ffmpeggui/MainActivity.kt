@@ -1184,6 +1184,8 @@ class MainActivity : ComponentActivity() {
                                         onDismiss = vm::dismissAutoDub,
                                         onOpenModels = { com.cuscus.ffmpeggui.settings.SmartPageRequest.next = com.cuscus.ffmpeggui.settings.SmartPage.DUB; navController.navigate(Screen.settingsCategory(SettingsCategory.SMART)) },
                                     ),
+                                    // Where the dub is made: the clip he selected, or the whole video.
+                                    onDubScope = vm::setDubScope,
                                     useStreamCopy = s.useStreamCopy,
                                     frameExtractionMode = s.frameExtractionMode,
                                     frameExtractionRate = s.frameExtractionRate,

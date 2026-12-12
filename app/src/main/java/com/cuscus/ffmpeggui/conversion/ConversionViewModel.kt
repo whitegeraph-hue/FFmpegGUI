@@ -424,6 +424,34 @@ class ConversionViewModel(
 
     private val _dub = MutableStateFlow<DubStatus>(DubStatus.Idle)
 
+    /** Where the dub is made: on the clip he selected, or on the whole video. */
+    private val _dubScope = MutableStateFlow(com.cuscus.ffmpeggui.dub.DubScopeChoice.WHOLE)
+
+    /** Where the dub is made, as the panel shows it. */
+    val dubScope: StateFlow<com.cuscus.ffmpeggui.dub.DubScopeChoice> = _dubScope
+
+    /** The selected clip the dub is for, by its place on the timeline, or null for the whole video. */
+    private var dubClipIndex: Int? = null
+
+    /** The panel's choice: the selected clip ([clipIndex]) or the whole video (null). */
+    fun setDubScope(choice: com.cuscus.ffmpeggui.dub.DubScopeChoice, clipIndex: Int?) {
+        _dubScope.value = choice
+        dubClipIndex = if (choice == com.cuscus.ffmpeggui.dub.DubScopeChoice.CLIP) clipIndex else null
+    }
+
+    /**
+     * The stretch of the finished video the dub is for: the selected clip's own place on the
+     * output clock (trimmed the way the subtitles are), or null for the whole video.
+     */
+    private fun dubScopeWindow(settings: ConversionSettings, endMs: Long): com.cuscus.ffmpeggui.core.dub.DubScope? {
+        val index = dubClipIndex ?: return null
+        val clip = settings.timeline.clips.getOrNull(index) ?: return null
+        val start = (settings.timeline.startOf(index) - settings.trimStartMs).coerceAtLeast(0L)
+        val end = (start + clip.lengthMs).coerceAtMost(endMs)
+        if (end <= start) return null
+        return com.cuscus.ffmpeggui.core.dub.DubScope(start, end)
+    }
+
     /** Where dubbing the video is. */
     val dub: StateFlow<DubStatus> = _dub.asStateFlow()
 
@@ -2436,7 +2464,10 @@ class ConversionViewModel(
                     }
                 }
                 _dub.value = DubStatus.Speaking(0, lines.size)
-                val made = features.dubber.dub(lines, speaker, speed, endMs) { done, total -> _dub.value = DubStatus.Speaking(done, total) }
+                val scope = dubScopeWindow(settings, endMs)
+                val made = features.dubber.dub(lines, speaker, speed, endMs, scope) { done, total ->
+                    _dub.value = DubStatus.Speaking(done, total)
+                }
                 if (_inputUri.value != project) return@launch
                 val dubName = "${speaker.label} (${speaker.languageCode.uppercase(java.util.Locale.ROOT)})"
                 val clip = AudioClip(
