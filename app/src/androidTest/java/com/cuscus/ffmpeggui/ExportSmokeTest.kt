@@ -127,22 +127,27 @@ class ExportSmokeTest {
                         ready.countDown()
                     }
                     override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) = Unit
-                    override fun surfaceDestroyed(holder: android.view.SurfaceHolder) = Unit
+                    override fun surfaceDestroyed(holder: android.view.SurfaceHolder) { surfaceRef.compareAndSet(holder.surface, null) }
                 })
                 host.setContentView(view)
             }
             assertTrue("preview surface never created", ready.await(10, java.util.concurrent.TimeUnit.SECONDS))
             // Reverse the order for the second group so a warmed/cached surface cannot always
             // favor the same clip count. Capture an error instead of losing later samples.
-            val conditions = listOf(1, 2, 4, 8).map { it to true } + listOf(8, 4, 2, 1).map { it to false }
-            for ((count, prewarm) in conditions) {
+            val conditions = listOf(1, 2, 4, 8).map { Triple(it, true, false) } +
+                listOf(8, 4, 2, 1).map { Triple(it, false, false) } + listOf(Triple(4, true, true), Triple(4, false, true))
+            for ((count, prewarm, splitInPlace) in conditions) {
                 val finishes = java.util.concurrent.CountDownLatch(1)
                 val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
                 main.post {
                     try {
                         val preview = com.cuscus.ffmpeggui.preview.EditorPreviewPlayer(context, prewarmVideo = prewarm)
                         val frames = java.util.concurrent.atomic.AtomicInteger()
-                        preview.videoPlayer.setVideoSurface(checkNotNull(surfaceRef.get()))
+                        val attached = checkNotNull(surfaceRef.get())
+                        preview.videoPlayer.setVideoSurface(attached)
+                        val player = preview.videoPlayer
+                        val playerId = System.identityHashCode(player)
+                        val surfaceId = System.identityHashCode(attached)
                         preview.videoPlayer.setVideoFrameMetadataListener { _, _, _, _ ->
                             frames.incrementAndGet()
                         }
@@ -175,7 +180,20 @@ class ExportSmokeTest {
                         val spans = (0 until count).map { i ->
                             com.cuscus.ffmpeggui.preview.PreviewClip(url, i * duration / count, (i + 1) * duration / count, duration)
                         }
-                        preview.setSequence(spans, List(count) { com.cuscus.ffmpeggui.preview.ClipLevels() })
+                        val levels = List(count) { com.cuscus.ffmpeggui.preview.ClipLevels() }
+                        fun setSplitSequence() {
+                            preview.setSequence(spans, levels)
+                            val actual = (0 until player.mediaItemCount).map { i ->
+                                val item = player.getMediaItemAt(i)
+                                val clip = item.clippingConfiguration
+                                "${item.localConfiguration?.uri}|${clip.startPositionMs}..${clip.endPositionMs}"
+                            }
+                            android.util.Log.i("CI-A11Y", "PREVIEW_ITEMS count=$count prewarm=$prewarm inplace=$splitInPlace actual=${player.mediaItemCount} setMediaItems=${actual.joinToString(";")} player=$playerId surface=$surfaceId attachedValid=${attached.isValid}")
+                        }
+                        if (splitInPlace) preview.setSequence(listOf(com.cuscus.ffmpeggui.preview.PreviewClip(url, 0, duration, duration)), levels.take(1))
+                        else setSplitSequence()
+                        var hasSplit = !splitInPlace
+                        var nextProbeMs = 0L
                         val created = android.os.SystemClock.elapsedRealtime()
                         var started = 0L
                         var baseline = 0
@@ -193,7 +211,14 @@ class ExportSmokeTest {
                             override fun run() {
                                 try {
                                     val now = android.os.SystemClock.elapsedRealtime()
-                                    if (started == 0L && preview.videoPlayer.playbackState == androidx.media3.common.Player.STATE_READY) {
+                                    if (started == 0L && player.playbackState == androidx.media3.common.Player.STATE_READY) {
+                                        if (!hasSplit) {
+                                            android.util.Log.i("CI-A11Y", "PREVIEW_BEFORE_SPLIT count=${player.mediaItemCount} player=$playerId surface=$surfaceId valid=${attached.isValid} position=${player.currentPosition}")
+                                            setSplitSequence()
+                                            hasSplit = true
+                                            main.postDelayed(this, 16L)
+                                            return
+                                        }
                                         baseline = frames.get()
                                         droppedBaseline = preview.videoPlayer.videoDecoderCounters?.droppedBufferCount ?: 0
                                         renderedBaseline = preview.videoPlayer.videoDecoderCounters?.renderedOutputBufferCount ?: 0
@@ -204,6 +229,10 @@ class ExportSmokeTest {
                                     val snapshot = preview.tick()
                                     val segment = snapshot.segment.coerceIn(0, count - 1)
                                     if (started != 0L) {
+                                        if (now - started >= nextProbeMs) {
+                                            android.util.Log.i("CI-A11Y", "PREVIEW_TRACE count=$count prewarm=$prewarm inplace=$splitInPlace ms=${now - started} item=${player.currentMediaItemIndex}/${player.mediaItemCount} position=${player.currentPosition} buffered=${player.bufferedPosition} totalBuffered=${player.totalBufferedDuration} ready=${player.playWhenReady} state=${player.playbackState} playing=${player.isPlaying} suppression=${player.playbackSuppressionReason} valid=${attached.isValid} sameSurface=${surfaceRef.get() === attached} player=$playerId frameCalls=${frames.get() - baseline}")
+                                            nextProbeMs += 1000L
+                                        }
                                         samples[segment]++
                                         ticksNs[segment] += System.nanoTime() - ts
                                         if (preview.videoPlayer.playbackState == androidx.media3.common.Player.STATE_BUFFERING) buffered[segment]++
@@ -217,7 +246,7 @@ class ExportSmokeTest {
                                         val dropped = (counters?.droppedBufferCount ?: 0) - droppedBaseline
                                         val offsetUs = counters?.totalVideoFrameProcessingOffsetUs ?: decodeOffsetUs
                                         val offsetFrames = counters?.videoFrameProcessingOffsetCount ?: decodeOffsetFrames
-                                        android.util.Log.i("CI-A11Y", "PREVIEW clips=$count prewarm=$prewarm fps=25 prepareMs=${if (started == 0L) -1L else started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$scheduled rendered=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()} decoderInitMs=$decoderInitMs offsetUs=$offsetUs offsetFrames=$offsetFrames states=$states error=$error")
+                                        android.util.Log.i("CI-A11Y", "PREVIEW clips=$count prewarm=$prewarm inplace=$splitInPlace fps=25 prepareMs=${if (started == 0L) -1L else started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$scheduled rendered=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()} decoderInitMs=$decoderInitMs offsetUs=$offsetUs offsetFrames=$offsetFrames states=$states error=$error")
                                         finish()
                                     } else main.postDelayed(this, 16L)
                                 } catch (e: Throwable) {
