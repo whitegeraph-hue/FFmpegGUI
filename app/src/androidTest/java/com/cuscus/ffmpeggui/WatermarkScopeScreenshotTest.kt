@@ -105,7 +105,8 @@ class WatermarkScopeScreenshotTest {
                 assertTrue("could not switch to the whole video", Ui.click("Whole video"))
                 Thread.sleep(1_200)
                 shot("watermark-scope-whole-video")
-                assertTrue("could not switch to this clip", Ui.click("This clip"))
+                // The picker names the clip itself now: "Clip 1" is the chip for the one clip here.
+                assertTrue("could not switch to this clip", Ui.click("Clip 1"))
                 Thread.sleep(1_600)
                 shot("watermark-scope-one-clip")
             } catch (e: Throwable) {

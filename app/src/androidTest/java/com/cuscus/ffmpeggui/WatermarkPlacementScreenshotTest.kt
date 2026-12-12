@@ -110,8 +110,15 @@ class WatermarkPlacementScreenshotTest {
                 touch(MotionEvent.ACTION_UP, x - 40, heldAt + 20)
                 Thread.sleep(1_400)
                 shot("placement-after")
-                Log.i("CI-A11Y", "placement: top bar back after the finger lifted: ${topBarShown()}")
-                assertTrue("the top bar did not come back when the finger lifted", topBarShown())
+                // Lifted, and the room is KEPT: the enlargement holds through every re-grip
+                // until the tick, which is what he asked for after it flickered on his phone.
+                Log.i("CI-A11Y", "placement: top bar after the finger lifted (should still be away): ${topBarShown()}")
+                assertTrue("the room was given back on lifting, which is the flicker he hit", !topBarShown())
+                // The tick closes the tool, and the top bar comes back with it.
+                assertTrue("could not press the panel's tick", Ui.click("Done"))
+                Thread.sleep(1_400)
+                Log.i("CI-A11Y", "placement: top bar back after the tick: ${topBarShown()}")
+                assertTrue("the top bar did not come back after the tick", topBarShown())
             } catch (e: Throwable) {
                 Ui.dump()
                 shot("placement-timeout")
