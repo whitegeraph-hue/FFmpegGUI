@@ -70,8 +70,11 @@ class WatermarkPlacementScreenshotTest {
                 assertTrue("editor never showed 'Scenes'", Ui.waitFor("Scenes", 90_000))
                 assertTrue("watermark tool not clickable", Ui.clickScrolling("Remove watermark"))
                 assertTrue("scope control missing", Ui.waitFor("Where it applies", 20_000))
-                // A box on the whole video: the box the finger is going to take hold of.
-                assertTrue("could not put the box on the whole video", Ui.click("Whole video"))
+                // The box the finger is going to take hold of: the tool puts one on the video,
+                // and "Whole video" says it covers the whole of it.
+                assertTrue("could not put a box on the video", Ui.click("Put a box over the logo"))
+                Thread.sleep(1_200)
+                Ui.click("Whole video")
                 Thread.sleep(1_500)
                 Ui.dump()
                 assertTrue("the top bar is not there before placing", topBarShown())

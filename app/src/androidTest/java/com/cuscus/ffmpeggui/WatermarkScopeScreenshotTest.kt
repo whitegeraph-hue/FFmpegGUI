@@ -64,10 +64,13 @@ class WatermarkScopeScreenshotTest {
                 assertTrue("watermark tool not clickable", Ui.clickScrolling("Remove watermark"))
                 assertTrue("scope control missing", Ui.waitFor("Where it applies", 20_000))
                 shot("watermark-scope-whole-video")
-                // A clip has to be selected before "This clip" can mean anything: the
-                // sheet is closed, the clip is picked on the timeline, the tool reopened.
-                Ui.click("Done")
-                Thread.sleep(900)
+                // A box has to exist before either scope means anything.
+                assertTrue("could not put a box on the video", Ui.click("Put a box over the logo"))
+                Thread.sleep(1_200)
+                // A clip has to be selected before "This clip" can mean anything. The sheet
+                // stays open: a tap on the timeline's clip node selects it without closing it,
+                // which is also the flow a person uses, and it keeps the tool row out of this.
+                Thread.sleep(600)
                 // The timeline's own nodes: one for each clip, and a tap on one selects it,
                 // which is what a timeline that can be read (and used) has to do.
                 assertTrue("the timeline shows no node for its clip", Ui.waitFor("Clip 1 of", 15_000))
@@ -86,8 +89,6 @@ class WatermarkScopeScreenshotTest {
                 // The clip was picked by its own node above; the blind tap on the file's name
                 // that used to do it is gone (it could just as easily clear the selection).
                 Thread.sleep(900)
-                assertTrue("the watermark tool could not be opened again", Ui.clickScrolling("Remove watermark"))
-                Thread.sleep(1_200)
                 shot("watermark-scope-clip-selected")
                 assertTrue("could not switch to this clip", Ui.click("This clip"))
                 Thread.sleep(1_600)
