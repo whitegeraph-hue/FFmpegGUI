@@ -58,14 +58,17 @@ class WatermarkScopeScreenshotTest {
                 shot("watermark-after-format-pick")
                 Ui.dump()
                 assertTrue("editor never showed 'Scenes'", Ui.waitFor("Scenes", 90_000))
-                // The tool, then the box: the scope control only means something once
-                // there is a box to place.
+                // The tool: the scope card is the first thing in it, before a box
+                // exists, because where it applies is the first thing to settle.
                 assertTrue("watermark tool not clickable", Ui.clickScrolling("Remove watermark"))
-                assertTrue("could not put a box", Ui.clickScrolling("Put a box over the logo"))
-                assertTrue("scope control missing", Ui.waitFor("Where it applies", 15_000))
+                assertTrue("scope control missing", Ui.waitFor("Where it applies", 20_000))
                 shot("watermark-scope-whole-video")
-                // The clip he has selected, then the box moved onto it.
-                Ui.clickScrolling("This clip")
+                // Pick the clip on the timeline, then move the box onto it.
+                Ui.clickScrolling("ci-test-video")
+                Thread.sleep(900)
+                shot("watermark-scope-clip-selected")
+                assertTrue("could not switch to this clip", Ui.click("This clip"))
+                Thread.sleep(1_400)
                 shot("watermark-scope-one-clip")
             } catch (e: Throwable) {
                 Ui.dump()

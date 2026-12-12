@@ -82,6 +82,39 @@ internal fun WatermarkPanel(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
     ) {
+        // Where it lands: the same two shapes the rest of the editor uses for a
+        // choice, the chosen one morphed and filled, so the scope is seen before
+        // it is read. Shown before a box exists, because where it applies is the
+        // first thing to settle.
+        PanelCard {
+            Text(
+                text = stringResource(R.string.watermark_scope_title),
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            OptionTileRow(
+                options = listOf(
+                    TileOption(WatermarkScope.CLIP, stringResource(R.string.watermark_scope_clip), Icons.Rounded.Movie),
+                    TileOption(WatermarkScope.WHOLE, stringResource(R.string.watermark_scope_whole), Icons.Rounded.Public),
+                ),
+                selected = scope,
+                onSelect = { wanted ->
+                    if (wanted != scope) {
+                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        onScope(wanted)
+                    }
+                },
+                enabled = enabled,
+            )
+            PanelHint(
+                when {
+                    scope == WatermarkScope.CLIP && clipLabel != null ->
+                        stringResource(R.string.watermark_scope_clip_note, clipLabel)
+                    scope == WatermarkScope.CLIP -> stringResource(R.string.watermark_scope_pick_clip)
+                    else -> stringResource(R.string.watermark_scope_whole_note)
+                },
+            )
+        }
         if (watermark == null) {
             PanelCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -118,38 +151,6 @@ internal fun WatermarkPanel(
             return@Column
         }
 
-        PanelCard {
-            // Where it lands: the same two shapes the rest of the editor uses for a
-            // choice, the chosen one morphed and filled, so the scope is seen before
-            // it is read.
-            Text(
-                text = stringResource(R.string.watermark_scope_title),
-                style = MaterialTheme.typography.titleSmallEmphasized,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            OptionTileRow(
-                options = listOf(
-                    TileOption(WatermarkScope.CLIP, stringResource(R.string.watermark_scope_clip), Icons.Rounded.Movie),
-                    TileOption(WatermarkScope.WHOLE, stringResource(R.string.watermark_scope_whole), Icons.Rounded.Public),
-                ),
-                selected = scope,
-                onSelect = { wanted ->
-                    if (wanted != scope) {
-                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                        onScope(wanted)
-                    }
-                },
-                enabled = enabled,
-            )
-            PanelHint(
-                when {
-                    scope == WatermarkScope.CLIP && clipLabel != null ->
-                        stringResource(R.string.watermark_scope_clip_note, clipLabel)
-                    scope == WatermarkScope.CLIP -> stringResource(R.string.watermark_scope_pick_clip)
-                    else -> stringResource(R.string.watermark_scope_whole_note)
-                },
-            )
-        }
         PanelCard {
             Text(
                 text = stringResource(R.string.watermark_how),
