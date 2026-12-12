@@ -111,6 +111,22 @@ object Ui {
         }
     }
 
+    /** Empties the log, so what a step says can be read back without an earlier run in the way. */
+    fun clearLog() {
+        ui.executeShellCommand("logcat -c").use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        }
+    }
+
+    /** What the app itself has said on the CI-A11Y log since [clearLog]. */
+    fun logText(): String {
+        var out = ""
+        ui.executeShellCommand("logcat -d -s CI-A11Y").use { pfd ->
+            out = java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes().toString(Charsets.UTF_8) }
+        }
+        return out
+    }
+
     fun waitFor(text: String, timeoutMs: Long): Boolean {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {

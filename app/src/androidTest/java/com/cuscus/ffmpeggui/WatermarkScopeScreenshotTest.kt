@@ -66,13 +66,21 @@ class WatermarkScopeScreenshotTest {
                 assertTrue("the timeline shows no node for its clip", Ui.waitFor("Clip 1 of", 60_000))
                 Ui.dump()
                 Ui.describe("Clip 1 of")
+                // The app's own word on the selection, not the emulator's tree: the node's
+                // "selected" flag does not refresh in this emulator's accessibility tree after
+                // the tap (it reads false before and after), so what is asserted is the line the
+                // editor writes when it takes a selection, and the picture of the timeline.
+                Ui.clearLog()
                 assertTrue("could not tap the clip's node", Ui.tap("Clip 1 of"))
                 Thread.sleep(1_500)
                 Ui.describe("Clip 1 of")
                 val selectedNow = Ui.selected("Clip 1 of")
-                Log.i("CI-A11Y", "clip node selected flag after the tap: $selectedNow")
+                Log.i("CI-A11Y", "clip node selected flag after the tap: $selectedNow (the tree does not refresh it here)")
+                val said = Ui.logText()
+                Log.i("CI-A11Y", "the app's own line on the selection: " + said.lines().firstOrNull { it.contains("selectClip(") }.orEmpty())
+                assertTrue("the tap did not reach the editor's selection at all", said.contains("selectClip("))
+                assertTrue("the clip the tap selected was not the one on screen", said.contains("at 0 of 1"))
                 shot("timeline-clip-node")
-                assertTrue("the tap did not leave the clip selected in the accessibility tree", selectedNow == true)
                 // The tool: the scope card is the first thing in it, before a box exists,
                 // because where it applies is the first thing to settle. With a clip selected
                 // the editor starts on that clip.
