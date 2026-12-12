@@ -530,14 +530,19 @@ fun ConfigScreen(
     // The magic eraser on a video clip: a still of the clip to paint on, taken at the playhead
     // from the clip's own source, and the choice of where the paint goes.
     val eraseStillContext = LocalContext.current
-    val eraseClipFrame by produceState<android.net.Uri?>(initialValue = null, listOf(selectedTool, scopeClipId)) {
+    val eraseClipFrame by produceState<android.net.Uri?>(initialValue = null, listOf(selectedTool, scopeClipId, selectedOverlayId, playingClips)) {
         value = null
-        val clip = selectedClip ?: return@produceState
-        if (selectedTool != EditorTool.OVERLAY_ERASE) return@produceState
+        if (selectedTool != EditorTool.OVERLAY_ERASE || selectedImage != null) return@produceState
+        val snapshot = playback.snapshot.value
+        val clip = playingClips.firstOrNull { it.id == scopeClipId }
+            ?: if (scopeClipId == null) playingClips.getOrNull(snapshot.segment) ?: playingClips.firstOrNull() else null
+        if (clip == null) return@produceState
         val source = sources.firstOrNull { it.id == clip.sourceId } ?: return@produceState
-        val playhead = playback.playheadMs.longValue
-        val inside = (playhead - timeline.startOf(selectedIndex)).coerceIn(0L, (clip.lengthMs - 1).coerceAtLeast(0L))
-        value = withContext(Dispatchers.IO) { eraseStill(eraseStillContext, source.uri, clip.startMs + inside) }
+        val fileMs = if (playingClips.getOrNull(snapshot.segment)?.id == clip.id) snapshot.clipFileMs
+            else clip.startMs + clip.lengthMs / 2L
+        value = if (source.isStill) source.uri else withContext(Dispatchers.IO) {
+            eraseStill(eraseStillContext, source.uri, fileMs.coerceIn(clip.startMs, (clip.endMs?.minus(1L) ?: Long.MAX_VALUE).coerceAtLeast(clip.startMs)))
+        }
     }
     val scopeEffects = selectedClip?.let { it.effects.at(keyMsOf(it)) } ?: wholeEffects
     // Changes go through the keyframes: what something with keyframes animates is put in the
@@ -1203,6 +1208,7 @@ fun ConfigScreen(
         item(EditorTool.SPEED, null),
         item(EditorTool.FADE, null),
         item(EditorTool.CANVAS, null),
+        if (gifMode) null else item(EditorTool.OVERLAY_ERASE, null),
         item(EditorTool.SUBTITLE, null),
         // Tags go into every file that has sound (a GIF holds none).
         if (format.hasAudio) item(EditorTool.AUDIO_TAGS, null) else null,
@@ -2189,22 +2195,23 @@ fun ConfigScreen(
                     showZones = hdrZonesShown,
                     onShowZones = { hdrZonesShown = it },
                 )
-                // A clip selected: the eraser paints on that clip, and the paint goes on it or on
-                // the whole video. A picture selected: the eraser is on the picture, as it was.
-                EditorTool.OVERLAY_ERASE -> selectedClip?.let { clip ->
-                    com.cuscus.ffmpeggui.erase.MagicEraseClipPanel(
-                        erase = clip.effects.clipErase,
-                        frame = eraseClipFrame,
-                        installs = eraseInstalls,
-                        enabled = !isManualMode,
-                        onChange = { change -> onUpdateEffects(clip.id) { it.copy(clipErase = change) } },
-                    )
-                } ?: selectedImage?.let { image ->
-                    val uri = image.uri
-                    if (uri != null && !image.isVideo) {
-                        com.cuscus.ffmpeggui.erase.MagicEraseContent(uri, enabled = !isManualMode) { erased ->
-                            updateImage(image.id, "erase") { it.copy(uri = erased) }
+                EditorTool.OVERLAY_ERASE -> {
+                    val image = selectedImage
+                    if (image != null) {
+                        val uri = image.uri
+                        if (uri != null && !image.isVideo) {
+                            com.cuscus.ffmpeggui.erase.MagicEraseContent(uri, enabled = !isManualMode) { erased ->
+                                updateImage(image.id, "erase") { it.copy(uri = erased) }
+                            }
                         }
+                    } else androidx.compose.runtime.key(scopeClipId) {
+                        com.cuscus.ffmpeggui.erase.MagicEraseClipPanel(
+                            erase = scopeEffects.clipErase,
+                            frame = eraseClipFrame,
+                            installs = eraseInstalls,
+                            enabled = !isManualMode,
+                            onChange = { change -> onUpdateEffects(scopeClipId) { it.copy(clipErase = change) } },
+                        )
                     }
                 }
                 EditorTool.OVERLAY_KEY -> selectedImage?.let { image ->
