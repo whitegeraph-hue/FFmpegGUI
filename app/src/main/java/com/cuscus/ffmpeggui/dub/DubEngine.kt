@@ -7,6 +7,7 @@ import com.cuscus.ffmpeggui.core.dub.DubAudio
 import com.cuscus.ffmpeggui.core.dub.DubFit
 import com.cuscus.ffmpeggui.core.dub.DubLanguage
 import com.cuscus.ffmpeggui.core.dub.DubPace
+import com.cuscus.ffmpeggui.core.dub.DubScope
 import com.cuscus.ffmpeggui.core.dub.DubTiming
 import com.cuscus.ffmpeggui.core.provenance.AiDisclosure
 import com.cuscus.ffmpeggui.core.provenance.RiffXmp
@@ -91,10 +92,17 @@ class DubEngine(
         speaker: DubSpeaker,
         speed: Float,
         endMs: Long?,
+        /**
+         * The stretch of the video the dub is for: the clip he selected, or null for the
+         * whole video. Only what is said inside it is said, and the file starts at its own
+         * start, so the sound sits on that clip and nowhere else.
+         */
+        scope: DubScope? = null,
         onProgress: (Int, Int) -> Unit,
     ): Made = withContext(Dispatchers.Default) {
         val began = System.currentTimeMillis()
-        val said = lines.mapNotNull { line ->
+        // What this dub says: the lines inside the stretch, each moved inside it (see DubScope).
+        val said = (scope?.lines(lines) ?: lines).mapNotNull { line ->
             DubTiming.oneBreath(DubTiming.spoken(line.text)).takeIf { it.isNotEmpty() }?.let { line.copy(text = it) }
         }
         if (said.isEmpty()) throw NothingToSay()
@@ -105,7 +113,10 @@ class DubEngine(
                 val tts = load(speaker)
                 val sid = sid(speaker)
                 val rate = tts.sampleRate()
-                val slots = DubTiming.slots(said, endMs)
+                // Nothing runs past the end of the video, and nothing runs past the end of the
+                // clip the dub is for: a line at the clip's edge is fitted into what is left of it.
+                val stopsAt = listOfNotNull(endMs, scope?.endMs).minOrNull()
+                val slots = DubTiming.slots(said, stopsAt)
                 val clips = ArrayList<FloatArray>(said.size)
                 onProgress(0, said.size)
                 // How fast the voice speaks, learnt line after line: a long line is said fast
@@ -133,7 +144,9 @@ class DubEngine(
             val clips = if (MarkingGate.WRITES) marker.markSpeech(spoken, rate) else spoken
             val durations = clips.map { it.size * 1000L / rate }
             val starts = DubTiming.place(said, durations)
-            val first = starts.first()
+            // A dub for one clip starts with the clip, not with its first line: the silence
+            // before that line belongs to the clip, so the sound lands where the clip does.
+            val first = scope?.startMs ?: starts.first()
             folder.mkdirs()
             sweepOld()
             val target = File(folder, "dub-${UUID.randomUUID().toString().take(8)}.wav")
@@ -160,7 +173,8 @@ class DubEngine(
                 throw IOException("Could not mark the dub as made with AI")
             }
             val took = System.currentTimeMillis() - began
-            Log.i(TAG, "Dub of ${said.size} lines (${written * 1000L / rate} ms) made in $took ms by ${speaker.key}")
+            val where = scope?.let { " for the stretch ${it.startMs}-${it.endMs} ms" } ?: ""
+            Log.i(TAG, "Dub of ${said.size} lines$where (${written * 1000L / rate} ms) made in $took ms by ${speaker.key}")
             Made(target, first, written * 1000L / rate, said.size, took)
         } catch (e: OutOfMemoryError) {
             throw NotEnoughMemory()
