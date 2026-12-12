@@ -41,8 +41,11 @@ class FfmpegSoundReverser(
             output.setLastModified(System.currentTimeMillis())
             return output.absolutePath
         }
-        val input = ffmpegReadablePath(appContext, Uri.parse(request.sourceUri))
-        if (input == null) {
+        // Every command gets its own handle: FFmpegKit closes a SAF handle when its
+        // session ends, so one handle cannot be read by the next command.
+        fun handle(): String? = ffmpegReadablePath(appContext, Uri.parse(request.sourceUri))
+        val soundInput = handle()
+        if (soundInput == null) {
             Log.w(TAG, "FFmpeg cannot open the source of the reversed part")
             return null
         }
@@ -69,7 +72,7 @@ class FfmpegSoundReverser(
             }
             onProgress(0f)
             val sound = File(work, "sound.m4a")
-            if (request.audio && !step(ReversedSound.command(request, input, sound.absolutePath), sound)) return null
+            if (request.audio && !step(ReversedSound.command(request, soundInput, sound.absolutePath), sound)) return null
             if (!request.video) return sound.takeIf { it.renameTo(output) }?.let { output.absolutePath }
 
             // The picture could not be made: the sound alone, unless the run was stopped.
@@ -82,7 +85,8 @@ class FfmpegSoundReverser(
             }
             val made = pieces.mapIndexed { index, (start, length) ->
                 val piece = File(work, "piece_%04d.mp4".format(java.util.Locale.ROOT, index))
-                if (!step(ReversedSound.pieceCommand(request, start, length, input, piece.absolutePath), piece)) return soundOnly()
+                val pieceInput = handle() ?: return soundOnly()
+                if (!step(ReversedSound.pieceCommand(request, start, length, pieceInput, piece.absolutePath), piece)) return soundOnly()
                 piece.absolutePath
             }
             val list = File(work, "pieces.txt").apply { writeText(ReversedSound.joinList(made)) }
