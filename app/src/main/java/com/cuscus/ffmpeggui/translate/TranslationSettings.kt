@@ -59,6 +59,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -105,6 +106,7 @@ class TranslationFeatureUi(
     /** Hashes a model's files again; true when they are as imported. */
     val onVerify: suspend (String) -> Boolean,
     val onUnload: () -> Unit,
+    val installs: TranslationInstallCards? = null,
 )
 
 @Composable
@@ -398,25 +400,34 @@ private fun PairRow(repo: String, expanded: Boolean, onToggle: () -> Unit, ui: T
             exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-                Text(stringResource(R.string.translate_step_download), style = MaterialTheme.typography.labelLargeEmphasized)
-                // One under the other, each with where it goes.
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OpusMt.downloads(repo).forEach { d ->
-                        FilledTonalButton(onClick = { openLink(context, d.url) }, shapes = ButtonDefaults.shapes()) {
-                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(d.kind.fileName, style = MaterialTheme.typography.labelMedium)
+                if (ui.installs != null && OpusMt.isRepo(repo) && repo.split('/').none { it == "." || it == ".." }) {
+                    val install = remember(ui.installs, repo) { ui.installs.forRepo(repo) }
+                    val busyRepo by ui.installs.activeRepo.collectAsState()
+                    com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress(
+                        install, enabled = (busyRepo == null || busyRepo == repo) &&
+                            ui.importing !is TranslationModelStore.Importing.Working,
+                    )
+                } else {
+                    Text(stringResource(R.string.translate_step_download), style = MaterialTheme.typography.labelLargeEmphasized)
+                    // One under the other, each with where it goes.
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OpusMt.downloads(repo).forEach { d ->
+                            FilledTonalButton(onClick = { openLink(context, d.url) }, shapes = ButtonDefaults.shapes()) {
+                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(d.kind.fileName, style = MaterialTheme.typography.labelMedium)
+                            }
+                            com.cuscus.ffmpeggui.ui.expressive.LinkDestination(d.url, modifier = Modifier.padding(start = 8.dp))
                         }
-                        com.cuscus.ffmpeggui.ui.expressive.LinkDestination(d.url, modifier = Modifier.padding(start = 8.dp))
                     }
+                    PanelHint(stringResource(R.string.translate_json_hint))
+                    TextButton(onClick = { openLink(context, OpusMt.page(repo)) }) {
+                        Text(stringResource(R.string.translate_open_page))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                    com.cuscus.ffmpeggui.ui.expressive.LinkDestination(OpusMt.page(repo), modifier = Modifier.padding(start = 12.dp))
                 }
-                PanelHint(stringResource(R.string.translate_json_hint))
-                TextButton(onClick = { openLink(context, OpusMt.page(repo)) }) {
-                    Text(stringResource(R.string.translate_open_page))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                }
-                com.cuscus.ffmpeggui.ui.expressive.LinkDestination(OpusMt.page(repo), modifier = Modifier.padding(start = 12.dp))
                 Text(stringResource(R.string.translate_step_import), style = MaterialTheme.typography.labelLargeEmphasized)
                 Button(
                     onClick = { picker.launch(arrayOf("*/*")) },

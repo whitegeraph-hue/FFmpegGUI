@@ -126,6 +126,7 @@ import java.util.Locale
 
 /** Everything the subtitles panel and the preview need about subtitles. */
 class SubtitleEditing(
+    val install: com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi? = null,
     val fileUri: Uri? = null,
     val fileName: String = "",
     val fileCues: List<SubtitleCue> = emptyList(),
@@ -378,6 +379,7 @@ private fun SpeechCard(subtitles: SubtitleEditing) {
             ) {
                 Text(stringResource(R.string.speech_stop), style = MaterialTheme.typography.titleSmallEmphasized)
             }
+            !subtitles.modelReady && subtitles.install != null -> com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress(subtitles.install)
             !subtitles.modelReady -> Button(
                 onClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.ContextClick)

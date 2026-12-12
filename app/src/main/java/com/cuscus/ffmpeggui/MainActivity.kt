@@ -298,7 +298,33 @@ class MainActivity : ComponentActivity() {
                     val cutoutModel by container.smartFeatures.cutoutState.collectAsState()
                     val cutout by vm.cutout.collectAsState()
                     val refineModel by container.smartFeatures.refineState.collectAsState()
+                    val modelContext = this@MainActivity
+                    val smartModels = container.smartFeatures
+                    val modelCardsScope = rememberCoroutineScope()
+                    val translationInstalls = remember(smartModels, modelCardsScope) {
+                        com.cuscus.ffmpeggui.translate.TranslationInstallCards(modelContext,
+                            smartModels.translationStore, modelCardsScope)
+                    }
+                    val cutoutInstallVariant by smartModels.cutoutVariant.collectAsState()
+                    val speechInstall = remember(smartModels) {
+                        val model = com.cuscus.ffmpeggui.speech.SpeechModel.PARAKEET
+                        com.cuscus.ffmpeggui.speech.ModelInstalls.files(modelContext,
+                            modelContext.getString(R.string.work_model_speech_title, model.name), model, smartModels.store)
+                    }
+                    val refineInstall = remember(smartModels) {
+                        val model = com.cuscus.ffmpeggui.cutout.RefineModel.FILES
+                        com.cuscus.ffmpeggui.speech.ModelInstalls.files(modelContext,
+                            modelContext.getString(R.string.refine_model_title, model.name), model, smartModels.refineStore)
+                    }
+                    val cutoutInstalls = remember(smartModels) {
+                        smartModels.cutoutStores.mapValues { (variant, store) ->
+                            com.cuscus.ffmpeggui.speech.ModelInstalls.cutout(modelContext,
+                                com.cuscus.ffmpeggui.cutout.CutoutModel.of(variant), store)
+                        }
+                    }
                     val subjectCut = SubjectCut(
+                        install = cutoutInstalls[cutoutInstallVariant],
+                        refineInstall = refineInstall,
                         ready = cutoutModel is SpeechModelStore.State.Ready,
                         refine = container.smartFeatures.refineEngine.takeIf { refineModel is SpeechModelStore.State.Ready },
                         status = cutout,
@@ -366,7 +392,16 @@ class MainActivity : ComponentActivity() {
                     val snapToBeats by vm.snapToBeats.collectAsState()
                     val followCropStatus by vm.followCropStatus.collectAsState()
                     val followCropSamples by vm.followCropSamples.collectAsState()
+                    val voiceInstallBuild by smartModels.banditBuild.collectAsState()
+                    val voiceInstalls = remember(smartModels) {
+                        smartModels.voiceStores.mapValues { (build, store) ->
+                            val model = com.cuscus.ffmpeggui.voice.StemModels.scene(build)
+                            com.cuscus.ffmpeggui.speech.ModelInstalls.files(modelContext,
+                                modelContext.getString(R.string.work_model_voice_title, model.name), model, store)
+                        }
+                    }
                     val voiceEditing = VoiceEditing(
+                        install = voiceInstalls[voiceInstallBuild],
                         modelReady = voiceModel is SpeechModelStore.State.Ready,
                         status = voiceStatus,
                         stems = voiceStems,
@@ -1111,6 +1146,7 @@ class MainActivity : ComponentActivity() {
                                     // The picture editor's own picture on its canvas is not a picture laid over the video.
                                     imageOverlays = s.imageOverlays.filter { !it.isPhoto },
                                     subtitles = SubtitleEditing(
+                                        install = speechInstall,
                                         fileUri = s.subtitleUri,
                                         fileName = s.subtitleName,
                                         fileCues = subtitleCues,
@@ -1408,6 +1444,7 @@ class MainActivity : ComponentActivity() {
                                         onDelete = smart::deleteModel,
                                         onUnload = smart.engine::unload,
                                         translation = TranslationFeatureUi(
+                                            installs = translationInstalls,
                                             models = translationModels,
                                             importing = translationImport,
                                             loaded = translatorLoaded,

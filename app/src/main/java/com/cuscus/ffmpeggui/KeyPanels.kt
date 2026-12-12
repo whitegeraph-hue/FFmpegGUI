@@ -167,6 +167,8 @@ private val COLOR_MODES = listOf(KeyMode.CHROMA, KeyMode.COLOR)
  * whole app; null where there is no model support at all.
  */
 internal class SubjectCut(
+    val install: com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi? = null,
+    val refineInstall: com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi? = null,
     val ready: Boolean,
     /** EdgeTAM, to correct a cut-out with brushes and lift a subject off a photo; null while it is not set up. */
     val refine: com.cuscus.ffmpeggui.cutout.RefineEngine? = null,
@@ -514,7 +516,9 @@ private fun SubjectCard(
             }
             done -> {
                 // Corrected with brushes: green on what should stay, red on what should go.
-                FilledTonalButton(
+                if (cut.refine == null && cut.refineInstall != null) {
+                    com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress(cut.refineInstall, enabled = enabled)
+                } else FilledTonalButton(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                         if (cut.refine != null) refining = true else cut.onOpenSmartFeatures()
@@ -555,6 +559,7 @@ private fun SubjectCard(
                     Text(stringResource(R.string.key_subject_use_color))
                 }
             }
+            !cut.ready && cut.install != null -> com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress(cut.install, enabled = enabled)
             !cut.ready -> {
                 FilledTonalButton(
                     onClick = {

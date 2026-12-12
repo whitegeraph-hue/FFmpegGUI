@@ -104,6 +104,7 @@ import kotlin.math.roundToInt
 
 /** The voice separation's state and actions, for the editor. */
 class VoiceEditing(
+    val install: com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi? = null,
     /** The voice model is on the phone and checked. */
     val modelReady: Boolean = false,
     val status: VoiceStatus = VoiceStatus.Idle,
@@ -214,6 +215,7 @@ internal fun VoiceSectionContent(
             onStop = voice.onStop,
             onDismissProblem = voice.onDismissProblem,
             onOpenSmartFeatures = voice.onOpenSmartFeatures,
+            install = voice.install,
         )
         OptionTileRow(
             options = listOf(
@@ -275,6 +277,7 @@ internal fun VoiceSeparationCard(
     onStop: () -> Unit,
     onDismissProblem: () -> Unit,
     onOpenSmartFeatures: () -> Unit,
+    install: com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
@@ -404,6 +407,9 @@ internal fun VoiceSeparationCard(
                 }
             }
             separated -> null
+            !modelReady && install != null -> {
+                { com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress(install) }
+            }
             !modelReady -> {
                 {
                     Button(

@@ -51,6 +51,62 @@ object ModelInstalls {
         )
     }
 
+    fun files(context: Context, title: String, model: SpeechModel, store: SpeechModelStore): ModelInstallUi =
+        fileCard(context, title, model.folder, model.downloads.map { it.file to it.url },
+            model.files.filter { file -> model.downloads.any { it.file == file.name } }
+                .map { it.bytes }.takeIf { it.isNotEmpty() && it.all { bytes -> bytes != null } }
+                ?.sumOf { it ?: 0L }, store.state, store::import)
+
+    fun cutout(
+        context: Context,
+        model: com.cuscus.ffmpeggui.cutout.CutoutModel,
+        store: com.cuscus.ffmpeggui.cutout.CutoutModelStore,
+    ): ModelInstallUi = fileCard(
+        context, context.getString(R.string.work_model_cutout_title, model.name), model.folder,
+        listOf(model.fileName to model.downloadUrl), model.bytes, store.state,
+        { uris -> uris.firstOrNull()?.let(store::import) },
+    )
+
+    fun translation(
+        context: Context,
+        repo: String,
+        store: com.cuscus.ffmpeggui.translate.TranslationModelStore,
+        state: kotlinx.coroutines.flow.StateFlow<SpeechModelStore.State>,
+    ): ModelInstallUi {
+        val opus = com.cuscus.ffmpeggui.translate.OpusMt
+        require(opus.isRepo(repo))
+        val downloads = com.cuscus.ffmpeggui.translate.OpusMt.Kind.entries
+        return fileCard(context, repo, "translation-" + repo, downloads.filter { !it.optional }.map {
+            it.fileName to "${opus.page(repo)}/resolve/main/${it.path}?download=true"
+        }, null, state, { files ->
+            store.dismiss()
+            store.import(files, repo)
+        })
+    }
+
+    private fun fileCard(
+        context: Context,
+        title: String,
+        folder: String,
+        downloads: List<Pair<String, String>>,
+        bytes: Long?,
+        state: kotlinx.coroutines.flow.StateFlow<SpeechModelStore.State>,
+        importFiles: (List<android.net.Uri>) -> Unit,
+    ): ModelInstallUi {
+        val app = context.applicationContext
+        val installer = ModelInstaller(app)
+        return ModelInstallUi(
+            title = title,
+            sizeText = bytes?.let { Formatter.formatShortFileSize(app, it) } ?: app.getString(R.string.model_install_size_unknown),
+            state = installer.state,
+            onStart = {
+                installer.start(downloads, ModelInstaller.Shape.FILES,
+                    File(app.cacheDir, "model-download/" + folder.replace('/', '-')), bytes, state, importFiles)
+            },
+            onCancel = installer::stop,
+        )
+    }
+
     /** The dubbing voice, one archive, into [store] (the editor's own). */
     fun dub(context: Context, store: DubModelStore): ModelInstallUi {
         val appContext = context.applicationContext
