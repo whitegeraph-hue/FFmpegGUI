@@ -2131,7 +2131,6 @@ fun ConfigScreen(
                     // The same scope as every other tool: the clip he has selected, or
                     // the whole video when no clip is. Moving between the two moves the
                     // box, rather than leaving a second one behind.
-                    val onClip = selectedClip?.effects?.watermark != null
                     val moving = scopeEffects.watermark ?: wholeEffects.watermark
                     WatermarkPanel(
                         watermark = scopeEffects.watermark,
