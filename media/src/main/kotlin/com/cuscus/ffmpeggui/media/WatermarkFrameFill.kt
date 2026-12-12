@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Log
 import com.cuscus.ffmpeggui.core.command.WatermarkFill
 import com.cuscus.ffmpeggui.core.engine.ExecutionResult
 import com.cuscus.ffmpeggui.core.engine.FfmpegExecutor
@@ -81,8 +82,11 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
                     val folder = File(work, "one$i").apply { mkdirs() }
                     val taken = executor.execute(
                         WatermarkFill.extractOne(input, folder.absolutePath, crop, slot.startMs),
-                    ) { }
-                    if (taken !is ExecutionResult.Success) return taken
+                    ) { line -> Log.i(TAG, line) }
+                    if (taken !is ExecutionResult.Success) {
+                        Log.w(TAG, "the one frame of a locked-off shot could not be taken out: $taken")
+                        return taken
+                    }
                     val picture = File(folder, "000001.png")
                     val source = (if (picture.isFile) decode(picture.absolutePath) else null)
                         ?: throw NoFrames()
@@ -96,10 +100,13 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
                 }
                 return executor.execute(
                     WatermarkFill.encodeStills(input, crop, pictures, output.absolutePath, tags),
-                ) { }
+                ) { line -> Log.i(TAG, line) }
             }
-            val extracted = executor.execute(WatermarkFill.extractPatch(input, frames.absolutePath, crop)) { }
-            if (extracted !is ExecutionResult.Success) return extracted
+            val extracted = executor.execute(WatermarkFill.extractPatch(input, frames.absolutePath, crop)) { line -> Log.i(TAG, line) }
+            if (extracted !is ExecutionResult.Success) {
+                Log.w(TAG, "the frames could not be taken out of the video: $extracted")
+                return extracted
+            }
             val pictures = frames.listFiles { file -> file.name.endsWith(".png") }
                 ?.sortedBy { it.name } ?: emptyList()
             if (pictures.isEmpty()) throw NoFrames()
@@ -146,10 +153,15 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
                     stills = stillPatches,
                     tags = tags,
                 ),
-            ) { }
+            ) { line -> Log.i(TAG, line) }
         } finally {
             work.deleteRecursively()
         }
+    }
+
+    private companion object {
+        /** Where a fill that stops says why, rather than only that it did. */
+        const val TAG = "WatermarkFill"
     }
 
     /** The picture written back over the frame it came from, losslessly. */
