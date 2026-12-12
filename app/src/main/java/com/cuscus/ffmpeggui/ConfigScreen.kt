@@ -1684,7 +1684,13 @@ fun ConfigScreen(
         // cannot edit what it no longer belongs to.
         ToolPanel(
             title = stringResource(tool.labelRes),
-            scope = if (tool == EditorTool.LAYERS) layersScope else scopeLabel,
+            scope = when (tool) {
+                EditorTool.LAYERS -> layersScope
+                // Its own card says where it applies, in words; a chip here would be
+                // the same fact twice, and the title needs the room.
+                EditorTool.WATERMARK -> null
+                else -> scopeLabel
+            },
             icon = tool.icon,
             family = tool.family,
             onContentHeight = if (tool == selectedTool) {

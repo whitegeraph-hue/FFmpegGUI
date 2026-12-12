@@ -42,6 +42,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.cuscus.ffmpeggui.core.model.Watermark
 import com.cuscus.ffmpeggui.core.model.WatermarkMethod
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.MaterialShapes
+import com.cuscus.ffmpeggui.ui.expressive.OptionTile
 import com.cuscus.ffmpeggui.ui.expressive.OptionTileRow
 import com.cuscus.ffmpeggui.ui.expressive.PanelCard
 import com.cuscus.ffmpeggui.ui.expressive.PanelHint
@@ -92,20 +95,34 @@ internal fun WatermarkPanel(
                 style = MaterialTheme.typography.titleSmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            OptionTileRow(
-                options = listOf(
-                    TileOption(WatermarkScope.CLIP, stringResource(R.string.watermark_scope_clip), Icons.Rounded.Movie),
-                    TileOption(WatermarkScope.WHOLE, stringResource(R.string.watermark_scope_whole), Icons.Rounded.Public),
-                ),
-                selected = scope,
-                onSelect = { wanted ->
-                    if (wanted != scope) {
-                        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                        onScope(wanted)
-                    }
-                },
-                enabled = enabled,
-            )
+            // Two big badges across the card rather than two small ones at its
+            // edge: the chosen one is unmistakable at a glance, and the row reads as
+            // a choice rather than as a list.
+            Row(
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+            ) {
+                val choices = listOf(
+                    Triple(WatermarkScope.CLIP, stringResource(R.string.watermark_scope_clip), Icons.Rounded.Movie),
+                    Triple(WatermarkScope.WHOLE, stringResource(R.string.watermark_scope_whole), Icons.Rounded.Public),
+                )
+                choices.forEachIndexed { index, (value, label, icon) ->
+                    OptionTile(
+                        label = label,
+                        selected = value == scope,
+                        onClick = {
+                            if (value != scope) {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                                onScope(value)
+                            }
+                        },
+                        icon = icon,
+                        chosenShape = if (index == 0) MaterialShapes.Cookie9Sided else MaterialShapes.Sunny,
+                        enabled = enabled,
+                        badgeSize = 76.dp,
+                    )
+                }
+            }
             PanelHint(
                 when {
                     scope == WatermarkScope.CLIP && clipLabel != null ->
