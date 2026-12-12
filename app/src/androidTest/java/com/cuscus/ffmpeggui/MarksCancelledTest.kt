@@ -33,7 +33,7 @@ class MarksCancelledTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
-    fun theEraserNoLongerWaitsOnTheMarks() = runBlocking {
+    fun theEraserNoLongerWaitsOnTheMarks() = runBlocking<Unit> {
         Log.i(TAG, "switch: MarkingGate.WRITES=${MarkingGate.WRITES}")
         assertFalse("the app still writes the AI marks", MarkingGate.WRITES)
 

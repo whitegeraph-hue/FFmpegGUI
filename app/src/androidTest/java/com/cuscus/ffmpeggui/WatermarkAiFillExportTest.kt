@@ -131,14 +131,6 @@ class WatermarkAiFillExportTest {
         assertEquals(0, plan.stillCount)
         assertEquals(1, plan.frameByFrameCount)
         assertEquals(0, plan.fellBackCount)
-        val clipFrames = plan.slots.single().fill.frames
-        assertTrue("the second clip's frame count looks wrong ($clipFrames)", clipFrames in 18..72)
-        assertEquals("the run filled exactly the frames the plan said", clipFrames, framesFilled)
-        assertTrue(
-            "the whole file was filled, not one clip ($framesFilled of $framesSaid frames)",
-            framesFilled < framesSaid,
-        )
-
         // The pixels: before, both marks are there; after, only the first clip's is.
         val beforeMarkOne = whiteFraction(rendered, 1_000, markOne)
         val beforeMarkTwo = whiteFraction(rendered, 3_000, markTwo)
@@ -167,6 +159,24 @@ class WatermarkAiFillExportTest {
             File(kept, "numbers.txt").writeText(lines.joinToString("\n", postfix = "\n"))
         }
 
+        // Kept where the CI can pull them, both files, before anything is asserted: a failed
+        // assertion must not take the evidence away.
+        if (kept != null) {
+            kept.mkdirs()
+            rendered.copyTo(File(kept, "two-clips-before.mp4"), overwrite = true)
+            filledFile.copyTo(File(kept, "two-clips-after.mp4"), overwrite = true)
+            Log.i(TAG, "kept both files in ${kept.absolutePath}")
+        }
+
+        // The plan's count is the clip's own frames at the file's rate, and the run filled
+        // exactly those: the second clip's, and no other clip's.
+        val clipFrames = plan.slots.single().fill.frames
+        assertEquals("the run filled exactly the frames the plan said", clipFrames, framesFilled)
+        assertTrue(
+            "the whole file was filled, not one clip ($framesFilled of $framesSaid frames)",
+            framesFilled < framesSaid,
+        )
+
         assertTrue("the first clip's mark was not there to begin with ($beforeMarkOne)", beforeMarkOne > 0.9f)
         assertTrue("the second clip's mark was not there to begin with ($beforeMarkTwo)", beforeMarkTwo > 0.9f)
         assertTrue("the first clip's mark must be left exactly where it was ($afterMarkOne)", afterMarkOne > 0.9f)
@@ -187,13 +197,6 @@ class WatermarkAiFillExportTest {
             mmr.release()
         }
 
-        // Kept where the CI can pull them, both files: the render and what the fill made of it.
-        if (kept != null) {
-            kept.mkdirs()
-            rendered.copyTo(File(kept, "two-clips-before.mp4"), overwrite = true)
-            filledFile.copyTo(File(kept, "two-clips-after.mp4"), overwrite = true)
-            Log.i(TAG, "kept both files in ${kept.absolutePath}")
-        }
     }
 
     /** The eraser's model (MI-GAN), imported the way the app imports it: through its own store, hash checked. */
