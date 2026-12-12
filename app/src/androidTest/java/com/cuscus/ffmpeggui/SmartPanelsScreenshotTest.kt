@@ -120,6 +120,7 @@ class SmartPanelsScreenshotTest {
             rule.setContent { com.cuscus.ffmpeggui.ui.expressive.ModelInstallProgress(ui) }
             rule.onNodeWithText("saved for the next download", substring = true).assertExists()
             rule.onNodeWithText("Delete").assertExists()
+            assertEquals(1, rule.onAllNodesWithText("Download now (64 KB)").fetchSemanticsNodes().size)
             shot("model-resume-saved-31-days")
             start(installer)
             rule.waitUntil(5_000) { installer.note.value?.startsWith("Resuming from") == true }
@@ -221,7 +222,7 @@ class SmartPanelsScreenshotTest {
         val project = com.cuscus.ffmpeggui.core.timeline.Timeline((1..4).map { i ->
             com.cuscus.ffmpeggui.core.timeline.Clip("clip-$i", "source", (i - 1) * 2000L, i * 2000L)
         })
-        val restoration = androidx.compose.ui.test.StateRestorationTester(rule)
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(rule)
         restoration.setContent {
             val selected = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>("clip-4") }
             val open = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(true) }

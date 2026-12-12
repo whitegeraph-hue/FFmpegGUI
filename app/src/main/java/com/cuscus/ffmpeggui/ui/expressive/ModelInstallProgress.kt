@@ -90,18 +90,15 @@ fun ModelInstallProgress(ui: ModelInstallUi, enabled: Boolean = true, modifier: 
                     style = MaterialTheme.typography.titleMediumEmphasized,
                     color = scheme.onSurface,
                 )
-                Text(
-                    text = when (install) {
-                        null -> stringResource(R.string.smart_download_now, ui.sizeText)
-                        is ModelInstall.Downloading -> stringResource(R.string.smart_model_downloading)
-                        is ModelInstall.Unpacking -> stringResource(R.string.smart_model_importing)
-                        is ModelInstall.Verifying -> stringResource(R.string.work_model_checking)
-                        ModelInstall.Ready -> stringResource(R.string.work_model_ready_title)
-                        is ModelInstall.Failed -> stringResource(R.string.work_model_failed_title)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                )
+                val subtitle = when (install) {
+                    null -> null // The button already names the download and its size.
+                    is ModelInstall.Downloading -> stringResource(R.string.smart_model_downloading)
+                    is ModelInstall.Unpacking -> stringResource(R.string.smart_model_importing)
+                    is ModelInstall.Verifying -> stringResource(R.string.work_model_checking)
+                    ModelInstall.Ready -> stringResource(R.string.work_model_ready_title)
+                    is ModelInstall.Failed -> stringResource(R.string.work_model_failed_title)
+                }
+                if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
             }
         }
         if (running) {
