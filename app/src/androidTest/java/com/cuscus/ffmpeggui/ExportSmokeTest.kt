@@ -150,6 +150,7 @@ class ExportSmokeTest {
             val conditions = listOf(1, 2, 3, 4, 8).map { Triple(it, true, false) } +
                 listOf(8, 4, 3, 2, 1).map { Triple(it, false, false) } + listOf(Triple(4, true, true), Triple(4, false, true))
             var testPitchAndEffects = 0
+            val failedCases = mutableListOf<String>()
             for ((count, prewarm, splitInPlace) in conditions + listOf(Triple(4, true, false), Triple(6, true, false), Triple(8, true, false))) {
                 val pitchFx = testPitchAndEffects++ >= conditions.size
                 val oneSecond = pitchFx && count in listOf(6, 8)
@@ -318,8 +319,9 @@ class ExportSmokeTest {
                     }
                 }
                 assertTrue("preview benchmark timed out ($count clips)", finishes.await(20, java.util.concurrent.TimeUnit.SECONDS))
-                failure.get()?.let { throw it }
+                failure.get()?.let { failedCases += (it.message ?: it.javaClass.simpleName) }
             }
+            assertTrue(failedCases.joinToString("; "), failedCases.isEmpty())
         }
     }
 
