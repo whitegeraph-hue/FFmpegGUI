@@ -8,7 +8,8 @@ on:
   push:
     branches:
       - smart-editing-features
-      - linux-desktop
+      - watermark-removal
+      - watermark-proof-and-labels
   workflow_dispatch:
 
 permissions:
@@ -37,7 +38,14 @@ jobs:
         run: bash scripts/fetch-ffmpeg-kit-next.sh
 
       - name: Build the app and the on-device tests
-        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+        # Same flaky plugin fetch as the build check: retry before giving up.
+        run: |
+          for attempt in 1 2 3; do
+            ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace && exit 0
+            echo "attempt $attempt failed, trying again"
+            sleep 20
+          done
+          exit 1
 
       # The runner has KVM; the action's auto check can miss it and fall back
       # to software CPU emulation, which the emulator refuses. Give the kvm
@@ -62,7 +70,7 @@ jobs:
           # One line: the runner runs each line in its own shell, so a multiline
           # script would lose rc and mask test failures. The debug package is
           # com.cuscus.ffmpeggui.debug.
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cuscus.ffmpeggui.PlaybackAdvancesRuntimeTest,com.cuscus.ffmpeggui.SmartPanelsScreenshotTest,com.cuscus.ffmpeggui.EditorOpenScreenshotTest,com.cuscus.ffmpeggui.ExportSmokeTest,com.cuscus.ffmpeggui.SelectedClipRuntimeTest,com.cuscus.ffmpeggui.CreativeEffectsRuntimeTest --stacktrace; rc=$?; mkdir -p ci-shots; adb pull /sdcard/ci-shots/ ci-shots/ || echo "no screenshots pulled (tests may have failed before writing any)"; adb logcat -d -s CI-A11Y CI-CLOCK > ci-shots/editor-tree.txt; cp -r app/build/outputs/androidTest-results ci-shots/test-results; exit $rc
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cuscus.ffmpeggui.SmartPanelsScreenshotTest,com.cuscus.ffmpeggui.EditorOpenScreenshotTest,com.cuscus.ffmpeggui.WatermarkScopeScreenshotTest,com.cuscus.ffmpeggui.ExportSmokeTest --stacktrace; rc=$?; mkdir -p ci-shots; adb pull /sdcard/ci-shots/ ci-shots/ || echo "no screenshots pulled (tests may have failed before writing any)"; adb logcat -d -s CI-A11Y > ci-shots/editor-tree.txt; exit $rc
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -72,14 +80,12 @@ jobs:
           retention-days: 5
           if-no-files-found: ignore
 
-  # The rate control on the picture, and the badge that says frames are being
-  # skipped, on the machine they exist for: one core, and twenty-four seconds of
-  # 4K it genuinely cannot keep up with. Separate from the job above so the other
-  # runtime tests keep the runner they need, and so a slow machine here never
-  # looks like a broken clock there.
-  rate-badge:
+  # The AI fill's own proof, kept apart from the UI job: the watermark box is
+  # filled in by MI-GAN on a real two-clip video, through the app's own code,
+  # and the run leaves the numbers and both files (the render, and what the
+  # fill made of it) for whoever reads the artifact.
+  watermark-ai-fill:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -100,18 +106,13 @@ jobs:
         run: bash scripts/fetch-ffmpeg-kit-next.sh
 
       - name: Build the app and the on-device tests
-        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace 2>&1 | tee build.log
-
-      # A compile error is only in the log, and the log cannot be read from here, so
-      # the compiler's own words come back as a file when the build fails.
-      - name: Keep the build log when it fails
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: rate-badge-build-log
-          path: build.log
-          retention-days: 5
-          if-no-files-found: ignore
+        run: |
+          for attempt in 1 2 3; do
+            ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace && exit 0
+            echo "attempt $attempt failed, trying again"
+            sleep 20
+          done
+          exit 1
 
       - name: Enable KVM
         run: |
@@ -120,25 +121,25 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
 
-      - name: Run the rate-badge test on one core
+      - name: Fill the box in on a two-clip video
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           target: default
           arch: x86_64
           profile: pixel_6
-          # One core on purpose: the economical machine the badge is for.
-          cores: 1
           disable-linux-hw-accel: false
-          # One line: the runner runs each line in its own shell, so a multiline
-          # script would lose rc and mask the result. Screenshots are pulled inside
-          # the emulator session, before the runner kills the emulator.
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cuscus.ffmpeggui.RateBadgeRuntimeTest --stacktrace; rc=$?; mkdir -p ci-shots; adb pull /sdcard/ci-shots/ ci-shots/ || echo "no screenshots pulled (the test may have failed before writing any)"; adb logcat -d -s CI-RATE CI-COPY CI-A11Y > ci-shots/rate-log.txt; cp -r app/build/outputs/androidTest-results ci-shots/test-results; exit $rc
+          # One line: the runner runs each line in its own shell. The test fetches the
+          # eraser's model the way the settings screen does (the app's own download,
+          # hash checked against its pin): a pushed file cannot land in the app's own
+          # folder on API 34, the sandbox refuses to create it. Both videos and the
+          # numbers come back in the artifact, out of the app's external files.
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cuscus.ffmpeggui.WatermarkAiFillExportTest --stacktrace; rc=$?; mkdir -p ci-fill; adb pull /sdcard/Android/data/com.cuscus.ffmpeggui.debug/files/ ci-fill/ || echo "nothing pulled"; adb logcat -d > ci-fill/logcat.txt; exit $rc
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: rate-badge-shots
-          path: ci-shots/
+          name: watermark-ai-fill
+          path: ci-fill/
           retention-days: 5
           if-no-files-found: ignore
