@@ -1,0 +1,4 @@
+* The watermark now applies to the clip you chose, not always the whole video
+* "Where it applies" is a card in the watermark panel: this clip, or the whole video
+* The box, the method, the AI fill, the estimate and the progress all follow that choice
+* Fix: the AI fill could stop on the first frame and keep nothing

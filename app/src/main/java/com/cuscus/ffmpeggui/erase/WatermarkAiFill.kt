@@ -60,6 +60,8 @@ class WatermarkAiFill(
         timeline: Timeline,
         whole: Effects = Effects(),
         trimStartMs: Long = 0L,
+        /** The clip the box belongs to, when it belongs to one: nothing else is filled. */
+        onlyClip: String? = null,
         onNote: (String) -> Unit = {},
         onProgress: (done: Int, total: Int, path: FillPath?) -> Unit = { _, _, _ -> },
     ): Filled? = withContext(Dispatchers.IO) {
@@ -77,7 +79,7 @@ class WatermarkAiFill(
         } else {
             emptyMap()
         }
-        val plan = FillPlan.of(timeline, method, emptyMap(), still)
+        val plan = FillPlan.of(timeline, method, emptyMap(), still, onlyClip = onlyClip)
         // Said before the work starts, in plain time: he will not wait without knowing how long.
         onNote(plan.words)
         val variant = if (method == WatermarkMethod.AI_BEST) EraseVariant.PRECISE else EraseVariant.FAST
