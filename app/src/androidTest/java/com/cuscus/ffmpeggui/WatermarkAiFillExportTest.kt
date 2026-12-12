@@ -166,6 +166,14 @@ class WatermarkAiFillExportTest {
             rendered.copyTo(File(kept, "two-clips-before.mp4"), overwrite = true)
             filledFile.copyTo(File(kept, "two-clips-after.mp4"), overwrite = true)
             Log.i(TAG, "kept both files in ${kept.absolutePath}")
+            // And where the CI pulls from: connected tests uninstall the app afterwards, which
+            // takes its own external folder with it (the screenshots are kept the same way).
+            listOf("numbers.txt", "two-clips-before.mp4", "two-clips-after.mp4").forEach { name ->
+                val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+                ui.executeShellCommand("mkdir -p /sdcard/ci-shots; cp '${File(kept, name).absolutePath}' '/sdcard/ci-shots/$name'").use { pfd ->
+                    java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+                }
+            }
         }
 
         // The plan's count is the clip's own frames at the file's rate, and the run filled
