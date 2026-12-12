@@ -41,7 +41,7 @@ jobs:
         # Same flaky plugin fetch as the build check: retry before giving up.
         run: |
           for attempt in 1 2 3; do
-            ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace && exit 0
+            ./gradlew :core:test :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace && exit 0
             echo "attempt $attempt failed, trying again"
             # The plugin repository goes down for minutes at a time: give it longer than a
             # few seconds to come back, or all three attempts fail together.

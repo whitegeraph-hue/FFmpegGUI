@@ -270,6 +270,8 @@ fun PreviewContainer(
      */
     watermarkBox: CropRect? = null,
     onWatermarkChange: (CropRect) -> Unit = {},
+    /** A finger is on the watermark box, placing or adjusting it: the editor gives it the room. */
+    onWatermarkHeld: (Boolean) -> Unit = {},
     /**
      * The video is picked up (tapped, or the Canvas tool is open): it is outlined
      * and moved on its canvas by hand, each move handed to [onPlacementChange].
@@ -945,6 +947,7 @@ fun PreviewContainer(
                             // 1280 wide frame, see Watermark.MIN_SIDE).
                             minShare = 0.008f,
                             minSideDp = 8.dp,
+                            onHeldChange = onWatermarkHeld,
                         )
                     }
                 }
