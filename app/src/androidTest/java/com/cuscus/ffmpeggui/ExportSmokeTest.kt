@@ -147,8 +147,8 @@ class ExportSmokeTest {
             assertTrue("preview surface never created", ready.await(10, java.util.concurrent.TimeUnit.SECONDS))
             // Reverse the order for the second group so a warmed/cached surface cannot always
             // favor the same clip count. Capture an error instead of losing later samples.
-            val conditions = listOf(1, 2, 4, 8).map { Triple(it, true, false) } +
-                listOf(8, 4, 2, 1).map { Triple(it, false, false) } + listOf(Triple(4, true, true), Triple(4, false, true))
+            val conditions = listOf(1, 2, 3, 4, 8).map { Triple(it, true, false) } +
+                listOf(8, 4, 3, 2, 1).map { Triple(it, false, false) } + listOf(Triple(4, true, true), Triple(4, false, true))
             for ((count, prewarm, splitInPlace) in conditions) {
                 val finishes = java.util.concurrent.CountDownLatch(1)
                 val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
@@ -307,11 +307,12 @@ class ExportSmokeTest {
                 host.setContentView(view)
             }
             assertTrue("control surface not ready", ready.await(10, java.util.concurrent.TimeUnit.SECONDS))
-            // 2 seconds per clip; the short single item isolates duration from playlist length.
-            // The custom sink with no editor tick isolates the audio path from editor transport.
+            // Fix item duration at two seconds to distinguish number of items from
+            // the duration of the first item. Keep an independent ordinary 4 s + 4 s control.
             val controls = listOf(
-                Triple("stock", 1, true), Triple("stock", 4, true), Triple("stock", 4, false),
-                Triple("editor-sink", 4, true), Triple("editor-sink", 4, false),
+                Triple("stock", 1, true), Triple("stock", 2, true), Triple("stock", 3, true),
+                Triple("stock", 4, true), Triple("stock", 4, false), Triple("stock-long", 2, true),
+                Triple("editor-sink", 3, true), Triple("editor-sink", 4, true), Triple("editor-sink", 4, false),
                 Triple("editor-sink-initial-seek", 4, true),
             )
             for ((kind, count, audio) in controls) {
@@ -320,7 +321,7 @@ class ExportSmokeTest {
                 main.post {
                     var wrapper: com.cuscus.ffmpeggui.preview.EditorPreviewPlayer? = null
                     val exo = when (kind) {
-                        "stock" -> androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
+                        "stock", "stock-long" -> androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
                         else -> com.cuscus.ffmpeggui.preview.EditorPreviewPlayer(context, prewarmVideo = false).also { wrapper = it }.videoPlayer
                     }
                     try {
@@ -330,9 +331,10 @@ class ExportSmokeTest {
                             .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, !audio).build()
                         val frames = java.util.concurrent.atomic.AtomicInteger()
                         exo.setVideoFrameMetadataListener { _, _, _, _ -> frames.incrementAndGet() }
+                        val msPerItem = if (kind == "stock-long") 4000L else 2000L
                         val periods = (0 until count).map { i -> androidx.media3.common.MediaItem.Builder().setUri(uri)
                             .setClippingConfiguration(androidx.media3.common.MediaItem.ClippingConfiguration.Builder()
-                                .setStartPositionMs(2000L * i).setEndPositionMs(2000L * (i + 1)).build()).build() }
+                                .setStartPositionMs(msPerItem * i).setEndPositionMs(msPerItem * (i + 1)).build()).build() }
                         exo.setMediaItems(periods)
                         exo.prepare()
                         if (kind == "editor-sink-initial-seek") exo.seekTo(0, 0L)
@@ -341,7 +343,7 @@ class ExportSmokeTest {
                         main.postDelayed({
                             try {
                                 val wall = android.os.SystemClock.elapsedRealtime() - start
-                                android.util.Log.i("CI-A11Y", "PREVIEW_CONTROL kind=$kind clips=$count audio=$audio wall=$wall item=${exo.currentMediaItemIndex} pos=${exo.currentPosition} buffered=${exo.bufferedPosition} state=${exo.playbackState} isPlaying=${exo.isPlaying} frames=${frames.get()} error=${exo.playerError?.errorCodeName}")
+                                android.util.Log.i("CI-A11Y", "PREVIEW_CONTROL kind=$kind clips=$count msPerItem=$msPerItem audio=$audio wall=$wall item=${exo.currentMediaItemIndex} pos=${exo.currentPosition} buffered=${exo.bufferedPosition} state=${exo.playbackState} isPlaying=${exo.isPlaying} frames=${frames.get()} error=${exo.playerError?.errorCodeName}")
                             } catch (e: Throwable) { failure.set(e) }
                             finally { wrapper?.release() ?: exo.release(); done.countDown() }
                         }, 4200L)
