@@ -10,6 +10,7 @@ on:
       - smart-editing-features
       # The watermark box's own branch, until it is merged into the one above.
       - watermark-removal
+      - watermark-proof-and-labels
   workflow_dispatch:
 
 permissions:
