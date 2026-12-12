@@ -66,6 +66,18 @@ object Ui {
     /** Whether the node showing [text] says it is selected; null when there is no such node. */
     fun selected(text: String): Boolean? = find(text)?.isSelected
 
+    /** Every node showing [text], with what it says about itself, for the CI log. */
+    fun describe(text: String) {
+        all().filter { label(it).contains(text, ignoreCase = true) }.forEach { n ->
+            val r = android.graphics.Rect().also { n.getBoundsInScreen(it) }
+            android.util.Log.i(
+                "CI-A11Y",
+                "match '${label(n)}' class=${n.className} clickable=${n.isClickable} enabled=${n.isEnabled} " +
+                    "selected=${n.isSelected} focusable=${n.isFocusable} bounds=$r",
+            )
+        }
+    }
+
     fun waitFor(text: String, timeoutMs: Long): Boolean {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {

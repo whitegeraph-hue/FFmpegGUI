@@ -71,8 +71,10 @@ class WatermarkScopeScreenshotTest {
                 // which is what a timeline that can be read (and used) has to do.
                 assertTrue("the timeline shows no node for its clip", Ui.waitFor("Clip 1 of", 15_000))
                 Ui.dump()
+                Ui.describe("Clip 1 of")
                 assertTrue("could not tap the clip's node", Ui.click("Clip 1 of"))
-                Thread.sleep(800)
+                Thread.sleep(1_500)
+                Ui.describe("Clip 1 of")
                 assertTrue("tapping the clip's node did not select the clip", Ui.selected("Clip 1 of") == true)
                 shot("timeline-clip-node")
                 Ui.clickScrolling("ci-test-video")
