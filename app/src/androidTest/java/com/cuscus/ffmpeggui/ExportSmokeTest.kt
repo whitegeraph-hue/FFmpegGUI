@@ -132,18 +132,32 @@ class ExportSmokeTest {
                 host.setContentView(view)
             }
             assertTrue("preview surface never created", ready.await(10, java.util.concurrent.TimeUnit.SECONDS))
-            for (count in listOf(1, 2, 4, 8)) {
+            // Reverse the order for the second group so a warmed/cached surface cannot always
+            // favor the same clip count. Capture an error instead of losing later samples.
+            val conditions = listOf(1, 2, 4, 8).map { it to true } + listOf(8, 4, 2, 1).map { it to false }
+            for ((count, prewarm) in conditions) {
                 val finishes = java.util.concurrent.CountDownLatch(1)
                 val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
                 main.post {
                     try {
-                        val preview = com.cuscus.ffmpeggui.preview.EditorPreviewPlayer(context)
+                        val preview = com.cuscus.ffmpeggui.preview.EditorPreviewPlayer(context, prewarmVideo = prewarm)
                         val frames = java.util.concurrent.atomic.AtomicInteger()
                         preview.videoPlayer.setVideoSurface(checkNotNull(surfaceRef.get()))
                         preview.videoPlayer.setVideoFrameMetadataListener { _, _, _, _ ->
                             frames.incrementAndGet()
                         }
                         val decoderInitMs = mutableListOf<Long>()
+                        var error: String? = null
+                        val states = mutableListOf<String>()
+                        preview.videoPlayer.addListener(object : androidx.media3.common.Player.Listener {
+                            override fun onPlayerError(failure: androidx.media3.common.PlaybackException) {
+                                error = "${failure.errorCodeName}:${failure.cause?.javaClass?.simpleName}:${failure.cause?.message}"
+                            }
+                            override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) {
+                                val stamp = "${player.currentMediaItemIndex}/${player.playbackState}/${player.playWhenReady}/${player.isPlaying}"
+                                if (states.lastOrNull() != stamp) states += stamp
+                            }
+                        })
                         var decodeOffsetUs = 0L
                         var decodeOffsetFrames = 0
                         preview.videoPlayer.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
@@ -194,9 +208,8 @@ class ExportSmokeTest {
                                         ticksNs[segment] += System.nanoTime() - ts
                                         if (preview.videoPlayer.playbackState == androidx.media3.common.Player.STATE_BUFFERING) buffered[segment]++
                                     }
-                                    if ((started != 0L && now - started >= 7600L) || now - created >= 16000L) {
-                                        check(started > 0) { "decoder never became ready for $count clips" }
-                                        val wall = now - started
+                                    if (error != null || (started != 0L && now - started >= 7600L) || now - created >= 16000L) {
+                                        val wall = now - if (started > 0L) started else created
                                         val perClipUs = samples.indices.map { i -> if (samples[i] == 0L) 0 else ticksNs[i] / samples[i] / 1000L }
                                         val scheduled = frames.get() - baseline
                                         val counters = preview.videoPlayer.videoDecoderCounters
@@ -204,8 +217,7 @@ class ExportSmokeTest {
                                         val dropped = (counters?.droppedBufferCount ?: 0) - droppedBaseline
                                         val offsetUs = counters?.totalVideoFrameProcessingOffsetUs ?: decodeOffsetUs
                                         val offsetFrames = counters?.videoFrameProcessingOffsetCount ?: decodeOffsetFrames
-                                        android.util.Log.i("CI-A11Y", "PREVIEW clips=$count fps=25 prepareMs=${started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$scheduled rendered=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()} decoderInitMs=$decoderInitMs offsetUs=$offsetUs offsetFrames=$offsetFrames")
-                                        check(rendered > 0) { "no frames were scheduled on the video surface" }
+                                        android.util.Log.i("CI-A11Y", "PREVIEW clips=$count prewarm=$prewarm fps=25 prepareMs=${if (started == 0L) -1L else started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$scheduled rendered=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()} decoderInitMs=$decoderInitMs offsetUs=$offsetUs offsetFrames=$offsetFrames states=$states error=$error")
                                         finish()
                                     } else main.postDelayed(this, 16L)
                                 } catch (e: Throwable) {

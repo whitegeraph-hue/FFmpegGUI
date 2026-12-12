@@ -151,7 +151,7 @@ data class PreviewSnapshot(
  * All methods must be called from the main thread.
  */
 @OptIn(UnstableApi::class)
-class EditorPreviewPlayer(context: Context) {
+class EditorPreviewPlayer(context: Context, prewarmVideo: Boolean = true) {
 
     /** The effects on the final sound, heard on every player, and its level. */
     val liveAudio = LiveAudio()
@@ -164,7 +164,7 @@ class EditorPreviewPlayer(context: Context) {
     val videoPlayer: ExoPlayer = processingPlayer(
         context,
         AudioEffectsProcessor({ liveAudio.stages }, liveAudio.meter, videoTap),
-        prewarm = true,
+        prewarm = prewarmVideo,
         tap = videoTap,
     ).apply {
         // It does not repeat on its own: the output clock starts the video over (see drive).
