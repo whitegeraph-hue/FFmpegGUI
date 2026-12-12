@@ -2395,8 +2395,8 @@ class ConversionViewModel(
     fun dubSubtitles(speaker: DubSpeaker, speed: Float, originalVoice: Float?) {
         val features = smart ?: return
         if (dubJob?.isActive == true) return
-        // The AI marks first: nothing is said that could not carry one.
-        if (!features.marker.ready) {
+        // The AI marks are cancelled (MarkingGate.WRITES): the dub no longer waits on them.
+        if (com.cuscus.ffmpeggui.marking.MarkingGate.WRITES && !features.marker.ready) {
             _dub.value = DubStatus.Failed(DubProblem.NO_MARKS)
             return
         }
@@ -2535,7 +2535,7 @@ class ConversionViewModel(
                 .filter { !it.isStill && it.info?.hasAudio != false && features.voiceSeparator.existing(it.uri) == null }
         }
         when {
-            !features.marker.ready -> {
+            com.cuscus.ffmpeggui.marking.MarkingGate.WRITES && !features.marker.ready -> {
                 _autoDub.value = AutoDubStatus.Failed(AutoDubStep.DUB, AutoDubProblem.NO_MARKS)
                 return
             }
@@ -3189,6 +3189,9 @@ class ConversionViewModel(
      * cannot be, null and why, in words.
      */
     private suspend fun aiMarked(settings: ConversionSettings, onAdded: () -> Unit): Pair<ConversionSettings?, String?> {
+        // Nothing is marked before an export any more (MarkingGate.WRITES): what a model made
+        // leaves the app as it was made.
+        if (!com.cuscus.ffmpeggui.marking.MarkingGate.WRITES) return settings to null
         val voices = settings.audioClips.filter { !it.muted && !it.aiVoice.isNullOrBlank() }.map { it.uri }.distinct()
         val pictures = (settings.sources.map { it.uri } + settings.imageOverlays.mapNotNull { it.uri }).distinct().filter { AiEditLookup.of(it) }
         if (voices.isEmpty() && pictures.isEmpty()) return settings to null
@@ -3237,9 +3240,13 @@ class ConversionViewModel(
             else -> marked
         }
         val footage = settings.footage()
+        // The box belongs to one clip (the scope every tool has) or to the whole video; the
+        // model, the format and the fill itself are the same question either way, so the box
+        // is picked here, once, and the fill below uses this very one.
+        val scoped = settings.timeline.clips.firstOrNull { it.effects.watermark != null }
         // An AI fill either keeps the format it was asked for or stops before anything is
         // rendered: a file that comes back in another format is a wrong result, not a rough edge.
-        val wantedMethod = settings.wholeEffects.watermark?.method
+        val wantedMethod = scoped?.effects?.watermark?.method ?: settings.wholeEffects.watermark?.method
         val wantsAi = wantedMethod == WatermarkMethod.AI_STILL ||
             wantedMethod == WatermarkMethod.AI_FAST ||
             wantedMethod == WatermarkMethod.AI_BEST
@@ -3296,7 +3303,6 @@ class ConversionViewModel(
         // rendered file goes through it here, clip by clip, and comes back filled.
         // The box may belong to one clip (the same scope the other tools have) or to
         // the whole video; whichever it is, the fill follows it and touches nothing else.
-        val scoped = settings.timeline.clips.firstOrNull { it.effects.watermark != null }
         val watermark = scoped?.effects?.watermark ?: settings.wholeEffects.watermark
         val method = watermark?.method
         val fill = watermarkFill

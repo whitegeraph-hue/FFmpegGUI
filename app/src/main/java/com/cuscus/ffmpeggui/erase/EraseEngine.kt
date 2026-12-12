@@ -16,6 +16,7 @@ import com.cuscus.ffmpeggui.core.provenance.AiDisclosure
 import com.cuscus.ffmpeggui.core.provenance.PngXmp
 import com.cuscus.ffmpeggui.core.provenance.Xmp
 import com.cuscus.ffmpeggui.marking.MarkEngine
+import com.cuscus.ffmpeggui.marking.MarkingGate
 import com.cuscus.ffmpeggui.speech.AiKernels
 import com.cuscus.ffmpeggui.speech.ModelSlot
 import com.cuscus.ffmpeggui.speech.SpeechModel
@@ -82,8 +83,9 @@ class EraseEngine(
 
     /** The picture at [uri] with what [maskPath] marks (its alpha above half) filled in: a new PNG. */
     suspend fun erase(uri: Uri, maskPath: String): File = withContext(Dispatchers.Default) {
-        // The AI marks first: without them nothing is erased (and the model is not even loaded).
-        if (!marker.ready) throw MarkEngine.Missing()
+        // The AI marks are not written any more (see MarkingGate.WRITES): nothing is gated
+        // on them, and nothing is erased any differently.
+        if (MarkingGate.WRITES && !marker.ready) throw MarkEngine.Missing()
         // Written in place, row by row, where the erased part was: no copy of the whole picture.
         // A picture this eraser made is taken up from its twin without the mark: the new one
         // is marked once, rather than a second mark laid over the first (they would add up
@@ -163,12 +165,14 @@ class EraseEngine(
             twin.parentFile?.mkdirs()
             val keptTwin = runCatching { FileOutputStream(twin).use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) } }.getOrDefault(false)
             if (!keptTwin) twin.delete()
-            // The invisible AI mark (TrustMark), over the whole picture, read back before it is kept.
-            try {
-                marker.markPicture(picture)
-            } catch (e: Exception) {
-                twin.delete()
-                throw e
+            // The invisible AI mark (TrustMark) is not written any more (MarkingGate.WRITES).
+            if (MarkingGate.WRITES) {
+                try {
+                    marker.markPicture(picture)
+                } catch (e: Exception) {
+                    twin.delete()
+                    throw e
+                }
             }
             folder.mkdirs()
             val target = File(folder, name)
@@ -324,8 +328,11 @@ class EraseEngine(
         withContext(Dispatchers.Default) {
             val n = InpaintArea.SIDE
             if (patch.width != n || patch.height != n) throw Unreadable()
+            // A frame comes from a decoder, and a decoded picture is immutable: the
+            // fill writes into a copy it owns rather than failing on the write-back.
+            val target = if (patch.isMutable) patch else patch.copy(Bitmap.Config.ARGB_8888, true) ?: throw Unreadable()
             val pixels = IntArray(n * n)
-            patch.getPixels(pixels, 0, n, 0, 0, n, n)
+            target.getPixels(pixels, 0, n, 0, 0, n, n)
             val filled = slot.run {
                 try {
                     run(use(variant), pixels, plan.hole)
@@ -346,8 +353,8 @@ class EraseEngine(
                 InpaintArea.blend(row, made, plan.weights, y * plan.width)
                 for (x in 0 until plan.width) pixels[at + x] = row[x]
             }
-            patch.setPixels(pixels, 0, n, 0, 0, n, n)
-            patch
+            target.setPixels(pixels, 0, n, 0, 0, n, n)
+            target
         }
 
     /** Frees the model's memory now. */
