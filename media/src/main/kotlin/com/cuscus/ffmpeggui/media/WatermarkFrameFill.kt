@@ -71,7 +71,7 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
         val moving = plan.slots.filter { it.fill.path == FillPath.EVERY_FRAME }
         // The work is the frames the plan fills, not every frame of the file: a box on one clip
         // of a long video would otherwise walk the whole file before the bar moved at all.
-        val work = plan.slots.sumOf { it.fill.frames }.coerceAtLeast(1)
+        val framesToFill = plan.slots.sumOf { it.fill.frames }.coerceAtLeast(1)
         var filledFrames = 0
         try {
             // Nothing but locked-off shots: the frames are never taken out. One
@@ -101,7 +101,7 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
                     source.recycle()
                     pictures += WatermarkFill.StillPatch(kept.absolutePath, slot.startMs, slot.endMs)
                     filledFrames++
-                    onProgress(filledFrames, work, slot)
+                    onProgress(filledFrames, framesToFill, slot)
                 }
                 return executor.execute(
                     WatermarkFill.encodeStills(input, crop, pictures, output.absolutePath, tags),
@@ -124,7 +124,7 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
                 val slot = WatermarkFill.slotAt(index, fps, plan.slots)
                 val source = decode(picture.absolutePath)
                 if (source == null) {
-                    onProgress(filledFrames, work, slot)
+                    onProgress(filledFrames, framesToFill, slot)
                     return@forEachIndexed
                 }
                 try {
@@ -148,7 +148,7 @@ class WatermarkFrameFill(context: Context, private val executor: FfmpegExecutor)
                 } finally {
                     source.recycle()
                 }
-                onProgress(filledFrames, work, slot)
+                onProgress(filledFrames, framesToFill, slot)
             }
             return executor.execute(
                 WatermarkFill.encodePatches(
