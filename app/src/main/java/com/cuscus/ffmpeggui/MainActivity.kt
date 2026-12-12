@@ -1166,7 +1166,22 @@ class MainActivity : ComponentActivity() {
                                         onNeeded = vm::wantReversedSounds,
                                         onStop = vm::stopReversing,
                                     ),
+                                    // The magic eraser's model for the variant in use, downloaded here.
+                                    eraseInstall = remember(eraseVariant) {
+                                        com.cuscus.ffmpeggui.speech.ModelInstalls.eraser(
+                                            context,
+                                            eraseVariant,
+                                            container.smartFeatures.eraseStores.getValue(eraseVariant),
+                                        )
+                                    },
+                                    // The dub's voice model, downloaded here rather than in a browser.
                                     autoDub = com.cuscus.ffmpeggui.dub.AutoDubUi(
+                                        install = remember {
+                                            com.cuscus.ffmpeggui.speech.ModelInstalls.dub(
+                                                context,
+                                                container.smartFeatures.dubStore,
+                                            )
+                                        },
                                         speakers = dubSpeakers,
                                         status = autoDubStatus,
                                         hasSubtitles = remember(s.subtitleUri, s.spokenWords, s.playingClips) { vm.autoDubHasSubtitles() },

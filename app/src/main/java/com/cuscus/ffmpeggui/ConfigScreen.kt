@@ -326,6 +326,8 @@ fun ConfigScreen(
     reversedSounds: ReversedSounds = ReversedSounds(),
     // The dub in one go: listen, translate, set the voice apart, dub
     autoDub: com.cuscus.ffmpeggui.dub.AutoDubUi = com.cuscus.ffmpeggui.dub.AutoDubUi(),
+    /** The magic eraser's model, downloaded from inside the app. */
+    eraseInstall: com.cuscus.ffmpeggui.ui.expressive.ModelInstallUi? = null,
     /** Where the dub is made: the selected clip (with its place on the timeline) or the whole video. */
     onDubScope: (com.cuscus.ffmpeggui.dub.DubScopeChoice, Int?) -> Unit = { _, _ -> },
     // Stream copy
@@ -2159,6 +2161,7 @@ fun ConfigScreen(
                     com.cuscus.ffmpeggui.erase.MagicEraseClipPanel(
                         erase = clip.effects.clipErase,
                         frame = eraseClipFrame,
+                        install = eraseInstall,
                         enabled = !isManualMode,
                         onChange = { change -> onUpdateEffects(clip.id) { it.copy(clipErase = change) } },
                     )
