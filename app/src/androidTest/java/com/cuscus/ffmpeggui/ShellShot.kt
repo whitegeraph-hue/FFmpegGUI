@@ -155,6 +155,14 @@ object Ui {
         return true
     }
 
+    /** One swipe across the tool row, for a test that needs to walk it a known distance. */
+    fun swipeRow(from: String, to: String) {
+        ui.executeShellCommand("input swipe $from $to 250").use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        }
+        Thread.sleep(450)
+    }
+
     /** The system back gesture, as a person does it: closes a panel. */
     fun back() {
         ui.executeShellCommand("input keyevent 4").use { pfd ->
@@ -170,23 +178,11 @@ object Ui {
         // and the tool out of reach, which read as "the panel never opened".
         // Alternating directions, so a row that was scrolled past the tool comes back to it
         // instead of walking away in one direction and giving up.
-        // One direction at a time, checking after every swipe. Alternating the direction on
-        // each step walked the row one screen out and one screen back, so a tool further along
-        // than a screen was never reached: the row has more tools than fit, and the watermark
-        // is near its end.
-        fun swipe(from: String, to: String) {
-            ui.executeShellCommand("input swipe $from $to 250").use { it.fileDescriptor }
-            Thread.sleep(450)
-        }
-        if (click(text)) return true
-        repeat(6) {
-            swipe("1000 2175", "200 2175")
+        repeat(8) { step ->
             if (click(text)) return true
-        }
-        // Then back the other way, further than it went, for a row that started past the tool.
-        repeat(10) {
-            swipe("200 2175", "1000 2175")
-            if (click(text)) return true
+            val swipe = if (step % 2 == 0) "1000 2175 200 2175" else "200 2175 1000 2175"
+            ui.executeShellCommand("input swipe $swipe 250").use { it.fileDescriptor }
+            Thread.sleep(500)
         }
         android.util.Log.i("CI-A11Y", "clickScrolling: '$text' was never in the tool row")
         return false

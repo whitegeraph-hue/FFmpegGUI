@@ -84,9 +84,18 @@ class WatermarkScopeScreenshotTest {
                 // The tool: the scope card is the first thing in it, before a box exists,
                 // because where it applies is the first thing to settle. With a clip selected
                 // the editor starts on that clip.
-                // The tool sits near the end of a row longer than the screen, so it is only in
-                // the tree once the row has been scrolled to it; clickScrolling does that.
-                assertTrue("watermark tool not clickable", Ui.clickScrolling("Remove watermark"))
+                // The clip's own row holds more tools than fit on the screen and the watermark
+                // sits near its end, so the row is walked one way, checking as it goes, rather
+                // than left to clickScrolling, which alternates and so never gets past the
+                // first screen.
+                var found = Ui.click("Remove watermark")
+                repeat(6) {
+                    if (!found) {
+                        Ui.swipeRow("1000 2175", "200 2175")
+                        found = Ui.click("Remove watermark")
+                    }
+                }
+                assertTrue("the watermark tool never came into the clip's own row", found)
                 assertTrue("scope control missing", Ui.waitFor("Where it applies", 20_000))
                 shot("watermark-scope-clip-selected")
                 // A box has to exist before either scope means anything.
