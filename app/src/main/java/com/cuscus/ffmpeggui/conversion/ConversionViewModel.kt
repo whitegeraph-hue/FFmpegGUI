@@ -446,8 +446,15 @@ class ConversionViewModel(
     private fun dubScopeWindow(settings: ConversionSettings, endMs: Long?): com.cuscus.ffmpeggui.core.dub.DubScope? {
         val index = dubClipIndex ?: return null
         val clip = settings.timeline.clips.getOrNull(index) ?: return null
-        val start = (settings.timeline.startOf(index) - settings.trimStartMs).coerceAtLeast(0L)
-        val end = (start + clip.lengthMs).let { if (endMs == null) it else it.coerceAtMost(endMs) }
+        // The output clock, the one dubLines() puts the lines on and the engine places the dub
+        // in: the clip's place on the timeline is divided by the video's speed, the same way the
+        // subtitle times are. At speed 1 the two clocks agree; at any other they do not, and a
+        // window left on the timeline clock would take the wrong stretch of the video.
+        val speed = settings.wholeEffects.effectiveSpeed.takeIf { it > 0f } ?: 1f
+        val fromTimeline = (settings.timeline.startOf(index) - settings.trimStartMs).coerceAtLeast(0L)
+        val start = Math.round(fromTimeline / speed.toDouble())
+        val length = Math.round(clip.lengthMs / speed.toDouble())
+        val end = (start + length).let { if (endMs == null) it else it.coerceAtMost(endMs) }
         if (end <= start) return null
         return com.cuscus.ffmpeggui.core.dub.DubScope(start, end)
     }
