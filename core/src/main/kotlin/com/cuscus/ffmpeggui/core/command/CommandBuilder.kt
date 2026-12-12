@@ -786,6 +786,7 @@ class CommandBuilder(fonts: FontProvider) {
                 val chain = toneMap + if (clipEffects) {
                     stillMotion(segment, request) + videoFilters.clipPicture(
                         segment.effects, label = "kc$index", fileTime = times.picture, footageSeconds = footageSeconds,
+                        frameSize = clipFrame(request, segment) ?: (0 to 0),
                     )
                 } else {
                     emptyList()

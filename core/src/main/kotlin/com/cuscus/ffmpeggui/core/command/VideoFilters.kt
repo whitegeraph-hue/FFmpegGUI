@@ -75,10 +75,17 @@ internal class VideoFilters(private val fonts: FontProvider) {
         label: String = "kc",
         fileTime: String = "t",
         footageSeconds: Double? = null,
+        /** The size of this clip's frame: what its own watermark box is measured against. */
+        frameSize: Pair<Int, Int> = 0 to 0,
     ): List<String> {
         val filters = mutableListOf<String>()
         filters += denoise(effects.color)
         filters += geometry(effects)
+        // A box of the clip's own, taken away on this clip only: the frames before
+        // and after it keep their mark.
+        effects.watermark?.let { watermark ->
+            watermarkFilter(watermark, frameSize.first, frameSize.second)?.let { filters += it }
+        }
         framing(effects, fileTime, "${label}z")?.let { filters += it }
         filters += color(effects.color, effects.keyframes, fileTime)
         effects.key?.let { filters += keyOverBackground(it, label) }

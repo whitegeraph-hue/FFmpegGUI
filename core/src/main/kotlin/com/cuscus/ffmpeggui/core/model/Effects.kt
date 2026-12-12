@@ -84,9 +84,10 @@ data class Effects(
      */
     val hdrLook: Float? = null,
     /**
-     * A box over the video where a logo or another mark is taken away (see
-     * [Watermark]): filled in from around it, or blurred over. On the whole
-     * video only, after its canvas, so the box is where it is seen.
+     * A box where a logo or another mark is taken away (see [Watermark]): filled
+     * in from around it, or blurred over. On a clip it covers that clip alone, so
+     * the rest of the video keeps its mark; on the whole video it is applied after
+     * its canvas, so the box is where it is seen.
      */
     val watermark: Watermark? = null,
 ) {

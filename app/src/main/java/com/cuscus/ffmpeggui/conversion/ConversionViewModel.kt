@@ -3294,7 +3294,10 @@ class ConversionViewModel(
         }
         // The AI fills are not filters: a model cannot live in a filter graph, so the
         // rendered file goes through it here, clip by clip, and comes back filled.
-        val watermark = settings.wholeEffects.watermark
+        // The box may belong to one clip (the same scope the other tools have) or to
+        // the whole video; whichever it is, the fill follows it and touches nothing else.
+        val scoped = settings.timeline.clips.firstOrNull { it.effects.watermark != null }
+        val watermark = scoped?.effects?.watermark ?: settings.wholeEffects.watermark
         val method = watermark?.method
         val fill = watermarkFill
         val aiFill = watermark != null && method != null && fill != null && !format.isImage && !format.isTranscript &&
@@ -3327,6 +3330,7 @@ class ConversionViewModel(
                 fill!!.fill(
                     path = rendered.outputPath,
                     watermark = watermark!!,
+                    onlyClip = scoped?.id,
                     method = method!!,
                     timeline = settings.timeline,
                     whole = settings.wholeEffects,

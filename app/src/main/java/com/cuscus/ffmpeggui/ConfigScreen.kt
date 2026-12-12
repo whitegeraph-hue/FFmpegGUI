@@ -1431,11 +1431,11 @@ fun ConfigScreen(
                 cropAspect = cropAspect,
                 onCropChange = { crop -> updateScope { it.copy(crop = crop) } },
                 // The watermark box, drawn on the exported frame while its tool is open.
-                watermarkBox = wholeEffects.watermark
+                watermarkBox = scopeEffects.watermark
                     ?.takeIf { selectedTool == EditorTool.WATERMARK && !previewFullscreen }
                     ?.let { CropRect(left = it.left, top = it.top, width = it.width, height = it.height) },
                 onWatermarkChange = { box ->
-                    onUpdateEffects(null) { effects ->
+                    onUpdateEffects(scopeClipId) { effects ->
                         effects.copy(
                             watermark = effects.watermark?.copy(
                                 left = box.left,
@@ -2057,8 +2057,10 @@ fun ConfigScreen(
                     enabled = !isManualMode,
                 )
                 EditorTool.WATERMARK -> WatermarkPanel(
-                    watermark = wholeEffects.watermark,
-                    onChange = { key, change -> onUpdateEffects(key) { it.copy(watermark = change(it.watermark)) } },
+                    // The same scope as every other tool: the clip he has selected, or
+                    // the whole video when no clip is.
+                    watermark = scopeEffects.watermark,
+                    onChange = { _, change -> onUpdateEffects(scopeClipId) { it.copy(watermark = change(it.watermark)) } },
                     enabled = !isManualMode,
                 )
                 EditorTool.HDR -> HdrVideoPanel(

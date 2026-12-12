@@ -43,6 +43,8 @@ data class FillPlan(val slots: List<ClipFillSlot>) {
             method: WatermarkMethod,
             frames: Map<String, Int>,
             still: Map<String, Boolean>,
+            /** When the box belongs to one clip, only that clip is planned: the rest keep their mark. */
+            onlyClip: String? = null,
         ): FillPlan = FillPlan(
             timeline.clips.mapIndexed { index, clip ->
                 ClipFillSlot(
@@ -55,7 +57,7 @@ data class FillPlan(val slots: List<ClipFillSlot>) {
                         frames = frames[clip.id] ?: FillPlan.frames(clip.lengthMs),
                     ),
                 )
-            },
+            }.filter { onlyClip == null || it.clipId == onlyClip },
         )
 
         /** The frames a clip of [lengthMs] holds, at the frame rate the app exports at. */
