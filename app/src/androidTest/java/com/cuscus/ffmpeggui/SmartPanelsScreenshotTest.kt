@@ -1,6 +1,7 @@
 package com.cuscus.ffmpeggui
 
 import android.graphics.Bitmap
+import androidx.compose.material.icons.rounded.BrandingWatermark
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.hasAnyChild
@@ -78,6 +79,44 @@ class SmartPanelsScreenshotTest {
         rule.onNodeWithText("Lines").performClick()
         rule.waitUntil(5_000) { rule.onAllNodesWithText("world").fetchSemanticsNodes().isNotEmpty() }
         return seeks
+    }
+
+    @Test
+    fun compareScopeHeadersWithSameFourClipProject() {
+        val project = com.cuscus.ffmpeggui.core.timeline.Timeline((1..4).map { i ->
+            com.cuscus.ffmpeggui.core.timeline.Clip("clip-$i", "source", (i - 1) * 2000L, i * 2000L)
+        })
+        rule.setContent {
+            val selected = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>("clip-4") }
+            val collapsed = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            androidx.compose.foundation.layout.Column {
+                androidx.compose.material3.TextButton(onClick = { collapsed.value = !collapsed.value }) {
+                    androidx.compose.material3.Text("Switch layout")
+                }
+                ToolPanel(
+                    title = "Remove watermark",
+                    collapsedScope = if (collapsed.value) {
+                        selected.value?.let { "Clip ${it.substringAfterLast('-')}" } ?: "Whole video"
+                    } else null,
+                    scopePicker = { close ->
+                        ScopeChipRow(project.clips.mapIndexed { i, clip -> clip.id to "Clip ${i + 1}" },
+                            selected.value, true) { picked -> selected.value = picked; close() }
+                    },
+                    onDone = {},
+                    icon = androidx.compose.material.icons.Icons.Rounded.BrandingWatermark,
+                ) { androidx.compose.material3.Text("Same four clips in both layouts") }
+            }
+        }
+        rule.onNodeWithText("Remove watermark").assertExists()
+        rule.onNodeWithText("Clip 4").assertExists()
+        shot("scope-four-clips-a-strip")
+        rule.onNodeWithText("Switch layout").performClick()
+        shot("scope-four-clips-b-collapsed")
+        rule.onNodeWithText("Clip 4").performClick()
+        shot("scope-four-clips-b-open")
+        rule.onNodeWithText("Clip 3").performClick()
+        rule.onNodeWithText("Clip 3").assertExists()
+        shot("scope-four-clips-b-after-pick")
     }
 
     @Test

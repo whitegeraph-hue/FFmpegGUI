@@ -15,6 +15,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalFloatingToolbar
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -451,11 +452,11 @@ fun ToolPanel(
     title: String,
     /** The scope at a glance, or null for a tool that says it in its own words. */
     scope: String? = null,
-    /**
-     * The scope as a picker, in the chip's own place beside the title: the same control shows
-     * where the tool applies and sets it. When it is given, [scope] is not drawn.
-     */
-    scopePicker: (@Composable () -> Unit)? = null,
+    /** The clip picker belongs to the header, on its own line below the full title. */
+    scopePicker: (@Composable (close: () -> Unit) -> Unit)? = null,
+    onHeaderHeight: ((Int) -> Unit)? = null,
+    /** Null keeps the strip visible; a label makes it collapse to one pill after selection. */
+    collapsedScope: String? = null,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
@@ -476,69 +477,58 @@ fun ToolPanel(
             .clip(if (rounded) RoundedCornerShape(28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
             .background(MaterialTheme.colorScheme.surfaceContainer),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(PANEL_HEADER_HEIGHT)
-                .padding(start = 16.dp, end = 8.dp),
-        ) {
-            if (icon != null) {
-                MorphingContainer(
-                    from = MaterialShapes.Circle,
-                    to = MaterialShapes.Cookie9Sided,
-                    morphed = opened,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+        var choicesOpen by remember(title, collapsedScope != null) { mutableStateOf(false) }
+        Column(modifier = Modifier.fillMaxWidth().onSizeChanged { onHeaderHeight?.invoke(it.height) }) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = PANEL_HEADER_HEIGHT)
+                    .padding(start = 16.dp, end = 8.dp),
+            ) {
+                if (icon != null) {
+                    MorphingContainer(
+                        from = MaterialShapes.Circle,
+                        to = MaterialShapes.Cookie9Sided,
+                        morphed = opened,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-            }
-            // Title and scope chip share the free space; the title gives way first.
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f).padding(vertical = 6.dp),
                 )
-                // A tool that says where it applies in its own card needs no chip here:
-                // two statements of the same fact would drift apart.
-                if (scopePicker != null) {
-                    Spacer(modifier = Modifier.width(10.dp))
-                    // The picker takes its share of the header and scrolls inside it: with one
-                    // chip it sat squeezed against the title, with four it needs the room.
-                    // Two shares of the header against the title's one: with one share the row
-                    // showed a single chip and a sliver of the next, which is no use with four
-                    // clips. The title keeps its ellipsis and gives the rest to the chips.
-                    Box(modifier = Modifier.weight(2f)) { scopePicker() }
-                } else if (scope != null) {
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .padding(horizontal = 10.dp, vertical = 3.dp),
-                    ) {
-                        Text(
-                            text = scope,
-                            style = MaterialTheme.typography.labelMediumEmphasized,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                Spacer(modifier = Modifier.width(8.dp))
+                FilledIconButton(onClick = onDone) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = stringResource(R.string.panel_done),
+                    )
                 }
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            FilledIconButton(onClick = onDone) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = stringResource(R.string.panel_done),
-                )
+            if (scopePicker != null && (collapsedScope == null || choicesOpen)) {
+                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    scopePicker { choicesOpen = false }
+                }
+            } else if (scope != null || collapsedScope != null) {
+                val label = collapsedScope ?: scope.orEmpty()
+                Box(modifier = Modifier.padding(start = 16.dp, bottom = 4.dp)) {
+                    Box(modifier = Modifier.heightIn(min = 36.dp)
+                        .then(if (collapsedScope != null) Modifier.clickable(role = Role.Button) { choicesOpen = true } else Modifier),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelMediumEmphasized,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                .padding(horizontal = 10.dp, vertical = 3.dp))
+                    }
+                }
             }
         }
         // On a wide screen the content keeps a readable width, in the middle.

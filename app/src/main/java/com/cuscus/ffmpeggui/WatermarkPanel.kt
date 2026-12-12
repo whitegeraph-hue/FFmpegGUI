@@ -17,6 +17,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -34,7 +43,6 @@ import androidx.compose.material.icons.rounded.FormatColorFill
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -87,34 +95,54 @@ internal fun ScopeChipRow(
     onSelect: (String?) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
+    val state = rememberLazyListState()
+    val choiceIndex = clips.indexOfFirst { it.first == selected } + 1
+    LaunchedEffect(choiceIndex) {
+        val visible = state.layoutInfo.visibleItemsInfo
+        if (choiceIndex > 0 && visible.none { it.index == choiceIndex &&
+                    it.offset >= state.layoutInfo.viewportStartOffset &&
+                    it.offset + it.size <= state.layoutInfo.viewportEndOffset }) {
+            state.scrollToItem(choiceIndex)
+        } else if (choiceIndex == 0) {
+            state.scrollToItem(0)
+        }
+    }
     LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        state = state,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().selectableGroup(),
     ) {
         item {
-            FilterChip(
-                selected = selected == null,
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    onSelect(null)
-                },
-                enabled = enabled,
-                label = { Text(stringResource(R.string.scope_whole), maxLines = 1) },
-                leadingIcon = { Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            )
+            ScopePill(stringResource(R.string.scope_whole), selected == null, enabled) {
+                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                onSelect(null)
+            }
         }
-        items(clips) { (id, label) ->
-            FilterChip(
-                selected = selected == id,
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    onSelect(id)
-                },
-                enabled = enabled,
-                label = { Text(label, maxLines = 1) },
-                leadingIcon = { Icon(Icons.Rounded.Movie, contentDescription = null, modifier = Modifier.size(18.dp)) },
-            )
+        items(clips, key = { it.first }) { (id, label) ->
+            ScopePill(label, selected == id, enabled) {
+                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                onSelect(id)
+            }
         }
+    }
+}
+
+@Composable
+private fun ScopePill(label: String, selected: Boolean, enabled: Boolean, onSelect: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.heightIn(min = 40.dp).selectable(selected, enabled = enabled,
+            role = Role.RadioButton, onClick = onSelect),
+    ) {
+        Text(label, maxLines = 1,
+            style = MaterialTheme.typography.labelMediumEmphasized,
+            color = if (selected) colors.onPrimaryContainer else colors.onSurface,
+            modifier = Modifier.clip(CircleShape)
+                .background(if (selected) colors.primaryContainer else colors.surfaceContainerHighest)
+                .padding(horizontal = 10.dp, vertical = 3.dp),
+        )
     }
 }
 

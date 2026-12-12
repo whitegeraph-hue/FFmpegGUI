@@ -1376,6 +1376,7 @@ fun ConfigScreen(
     val contentAlpha by animateFloatAsState(if (isManualMode) 0.3f else 1f, label = "")
     // Full height of the open panel's content; the panel grows to show it all (see below).
     var panelContentPx by remember { mutableIntStateOf(0) }
+    var panelHeaderPx by remember { mutableIntStateOf(0) }
 
     // The four parts of the editor, laid out below for the shape of the window.
     // On a screen wider than it is tall the top bar has the switch that moves the player
@@ -1731,7 +1732,7 @@ fun ConfigScreen(
     // scope chip used to sit. Picking a chip selects that clip on the timeline, so every tool
     // that already follows the selection follows it, and there is never a second idea of what
     // the tool is about.
-    val scopePicker: @Composable () -> Unit = {
+    val scopePicker: @Composable (() -> Unit) -> Unit = { close ->
         com.cuscus.ffmpeggui.ScopeChipRow(
             clips = timeline.clips.mapIndexed { index, one -> one.id to stringResource(R.string.scope_clip, index + 1) },
             selected = scopeClipId,
@@ -1746,6 +1747,7 @@ fun ConfigScreen(
                     }
                     selectClip(picked)
                 }
+                close()
             },
         )
     }
@@ -1771,6 +1773,7 @@ fun ConfigScreen(
             },
             icon = tool.icon,
             family = tool.family,
+            onHeaderHeight = if (tool == selectedTool) ({ height -> panelHeaderPx = height }) else null,
             onContentHeight = if (tool == selectedTool) {
                 { height -> panelContentPx = height }
             } else {
@@ -2665,7 +2668,7 @@ fun ConfigScreen(
                     // Placing the box, the panel drops to its smallest: the video takes the rest.
                     EDITOR_TOOLS_HEIGHT
                 } else {
-                    (PANEL_HEADER_HEIGHT + with(density) { panelContentPx.toDp() } + 8.dp).coerceIn(EDITOR_TOOLS_HEIGHT, tallestTools)
+                    (with(density) { (panelHeaderPx + panelContentPx).toDp() }.coerceAtLeast(PANEL_HEADER_HEIGHT) + 8.dp).coerceIn(EDITOR_TOOLS_HEIGHT, tallestTools)
                 }
                 val toolsHeight by animateDpAsState(
                     targetValue = wantedTools,
