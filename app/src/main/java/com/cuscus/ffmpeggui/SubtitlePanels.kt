@@ -157,9 +157,9 @@ class SubtitleEditing(
     /** Rewrites a line: source id, its start and end on the file's clock, the new text. */
     val onEditLine: (String, Long, Long, String) -> Unit = { _, _, _, _ -> },
     /** Cuts a line's span of the main file out of the video (source id, start and end on the file's clock). */
-    val onCutLine: (String, Long, Long) -> Unit = { _, _, _ -> },
+    val onCutLine: (String, Long, Long, String?) -> Unit = { _, _, _, _ -> },
     /** Keeps only a line's span of the main file: everything before and after it goes. */
-    val onKeepLine: (String, Long, Long) -> Unit = { _, _, _ -> },
+    val onKeepLine: (String, Long, Long, String?) -> Unit = { _, _, _, _ -> },
     /** The spoken subtitles as a .srt file, timed like the export. */
     val srt: () -> String? = { null },
     val onOpenSmartFeatures: () -> Unit = {},
@@ -196,7 +196,12 @@ private val SUBTITLE_COLORS = listOf(
 )
 
 @Composable
-internal fun SubtitleSectionContent(subtitles: SubtitleEditing, onSeekLine: (String, Long) -> Unit = { _, _ -> }) {
+internal fun SubtitleSectionContent(
+    subtitles: SubtitleEditing,
+    onSeekLine: (String, Long) -> Unit = { _, _ -> },
+    clip: com.cuscus.ffmpeggui.core.timeline.Clip? = null,
+    videoSources: Set<String> = setOf(EditorSource.MAIN_ID),
+) {
     var page by rememberSaveable { mutableStateOf(SubtitlePage.SOURCE) }
     val motion = MaterialTheme.motionScheme
     Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
@@ -215,7 +220,7 @@ internal fun SubtitleSectionContent(subtitles: SubtitleEditing, onSeekLine: (Str
                 when (shown) {
                     SubtitlePage.SOURCE -> SourcePage(subtitles)
                     SubtitlePage.STYLE -> StylePage(subtitles)
-                    SubtitlePage.LINES -> LinesPage(subtitles, onSeekLine)
+                    SubtitlePage.LINES -> androidx.compose.runtime.key(clip?.id) { LinesPage(subtitles, onSeekLine, clip, videoSources) }
                 }
             }
         }
@@ -743,7 +748,8 @@ private class TranscriptLine(val sourceId: String, val startMs: Long, val endMs:
 
 @Composable
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-private fun LinesPage(subtitles: SubtitleEditing, onSeekLine: (String, Long) -> Unit = { _, _ -> }) {
+private fun LinesPage(subtitles: SubtitleEditing, onSeekLine: (String, Long) -> Unit,
+    clip: com.cuscus.ffmpeggui.core.timeline.Clip?, videoSources: Set<String>) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
@@ -752,11 +758,15 @@ private fun LinesPage(subtitles: SubtitleEditing, onSeekLine: (String, Long) -> 
         return
     }
     // Made in the background (hours of speech make thousands); the ones made before stay meanwhile.
-    val made by produceState<List<TranscriptLine>?>(null, subtitles.words, subtitles.style) {
+    val made by produceState<List<TranscriptLine>?>(null, subtitles.words, subtitles.style, clip) {
         value = withContext(Dispatchers.Default) {
             subtitles.words.flatMap { (sourceId, words) ->
+                if (clip != null && sourceId != clip.sourceId) return@flatMap emptyList()
+                val inScope = if (clip == null) words else words.filter {
+                    it.endMs > clip.startMs && it.startMs < (clip.endMs ?: Long.MAX_VALUE)
+                }
                 // One line per block, as the subtitles show them (the frame's shape does not matter here).
-                SubtitleLayout.ofWords(words, subtitles.style.copy(maxLines = 2), 16f / 9f).map { block ->
+                SubtitleLayout.ofWords(inScope, subtitles.style.copy(maxLines = 2), 16f / 9f).map { block ->
                     TranscriptLine(sourceId, block.startMs, block.endMs, block.words.joinToString(" ") { it.text }, block.words)
                 }
             }
@@ -867,20 +877,20 @@ private fun LinesPage(subtitles: SubtitleEditing, onSeekLine: (String, Long) -> 
                 subtitles.onEditLine(line.sourceId, line.startMs, line.endMs, text)
                 editing = null
             },
-            // Only the main file plays on the sequence being edited: only its lines can be cut away.
-            onCut = if (line.sourceId == EditorSource.MAIN_ID) {
+            // Placed audio lines do not own a piece of footage to cut.
+            onCut = if (line.sourceId in videoSources) {
                 {
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    subtitles.onCutLine(line.sourceId, line.startMs, line.endMs)
+                    subtitles.onCutLine(line.sourceId, line.startMs, line.endMs, clip?.id)
                     editing = null
                 }
             } else {
                 null
             },
-            onKeep = if (line.sourceId == EditorSource.MAIN_ID) {
+            onKeep = if (line.sourceId in videoSources) {
                 {
                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                    subtitles.onKeepLine(line.sourceId, line.startMs, line.endMs)
+                    subtitles.onKeepLine(line.sourceId, line.startMs, line.endMs, clip?.id)
                     editing = null
                 }
             } else {

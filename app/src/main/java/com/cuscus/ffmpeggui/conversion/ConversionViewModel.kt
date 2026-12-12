@@ -116,7 +116,6 @@ import com.cuscus.ffmpeggui.core.editing.AnalysisWindow
 import com.cuscus.ffmpeggui.core.editing.PauseCuts
 import com.cuscus.ffmpeggui.core.editing.SceneDetect
 import com.cuscus.ffmpeggui.core.editing.TranscriptEdits
-import com.cuscus.ffmpeggui.core.editing.normalized
 import com.cuscus.ffmpeggui.core.editing.splitAtAll
 import com.cuscus.ffmpeggui.core.editing.withoutRanges
 import com.cuscus.ffmpeggui.core.preview.mapToTimeline
@@ -1321,7 +1320,7 @@ class ConversionViewModel(
                     info?.let { Uri.parse(capturedUri) to it }
                 }
             } ?: return@launch
-            if (_inputUri.value != project) {
+            if (_inputUri.value != project || _settings.value.timeline != settings.timeline) {
                 scratch.discard(still.first.toString())
                 return@launch
             }
@@ -4267,16 +4266,6 @@ class ConversionViewModel(
     private var followCropJob: Job? = null
     private var subjectTracker: SubjectTracker? = null
 
-    /** Ranges of the main file's own clock moved onto the edited sequence. */
-    private fun List<CutRange>.ontoTimeline(): List<CutRange> {
-        val footage = _settings.value.footage()
-        val index = footage.mainFileIndex ?: return emptyList()
-        return flatMap { range ->
-            mapToTimeline(range.startMs, range.endMs, footage.segments, index)
-                .map { CutRange(it.first, it.second, range.reason) }
-        }
-    }
-
     /** A moment of the main file's own clock moved onto the edited sequence. */
     private fun filePointOntoTimeline(ms: Long): Long? {
         val footage = _settings.value.footage()
@@ -4287,10 +4276,13 @@ class ConversionViewModel(
     private data class AnalysisTarget(val source: EditorSource, val window: AnalysisWindow)
 
     private fun ConversionSettings.analysisTargets(clipId: String?): List<AnalysisTarget> =
-        timeline.clips.mapIndexedNotNull { index, clip ->
-            if (clip.lengthMs <= 0 || (clipId != null && clip.id != clipId)) return@mapIndexedNotNull null
-            val source = source(clip.sourceId) ?: return@mapIndexedNotNull null
-            AnalysisTarget(source, AnalysisWindow(clip.startMs, clip.lengthMs, timeline.startOf(index)))
+        playingClips.mapNotNull { clip ->
+            if (clip.lengthMs <= 0 || (clipId != null && clip.id != clipId)) return@mapNotNull null
+            val index = timeline.indexOf(clip.id)
+            val original = timeline.clips.getOrNull(index) ?: return@mapNotNull null
+            val source = source(clip.sourceId) ?: return@mapNotNull null
+            AnalysisTarget(source, AnalysisWindow(clip.startMs, clip.lengthMs,
+                timeline.startOf(index) + (clip.startMs - original.startMs)))
         }
 
     fun listenForPauseCuts(clipId: String?) {
@@ -4366,9 +4358,12 @@ class ConversionViewModel(
      * Cuts the words [startMs]..[endMs] of the main file (on its own clock) out
      * of the sequence: a line ticked away in the transcript (see SubtitlePanels).
      */
-    fun cutSpokenRange(sourceId: String, startMs: Long, endMs: Long) {
-        if (sourceId != EditorSource.MAIN_ID || endMs <= startMs) return
-        val ranges = listOf(CutRange(startMs, endMs, TranscriptEdits.REASON_TRANSCRIPT)).ontoTimeline()
+    fun cutSpokenRange(sourceId: String, startMs: Long, endMs: Long, clipId: String? = null) {
+        if (endMs <= startMs) return
+        val ranges = _settings.value.analysisTargets(clipId).filter { it.source.id == sourceId }.flatMap { (_, window) ->
+            window.cutsOnTimeline(listOf(CutRange(startMs - window.sourceStartMs,
+                endMs - window.sourceStartMs, TranscriptEdits.REASON_TRANSCRIPT)))
+        }
         if (ranges.isEmpty()) return
         editTimeline { timeline -> timeline.withoutRanges(ranges) { newId() } }
     }
@@ -4619,18 +4614,26 @@ class ConversionViewModel(
         mutate(stepKey = "followCrop") { it.copy(followCrop = null) }
     }
 
-    /**
-     * Keeps only the words [startMs]..[endMs] of the main file (on its own
-     * clock): everything before and after them goes (see SubtitlePanels).
-     */
-    fun keepSpokenRangeOnly(sourceId: String, startMs: Long, endMs: Long) {
-        if (sourceId != EditorSource.MAIN_ID || endMs <= startMs) return
-        val durationMs = _settings.value.source(EditorSource.MAIN_ID)?.info?.durationMs ?: return
-        val file = listOfNotNull(
-            if (startMs > 0L) CutRange(0L, startMs, TranscriptEdits.REASON_TRANSCRIPT) else null,
-            if (durationMs > endMs) CutRange(endMs, durationMs, TranscriptEdits.REASON_TRANSCRIPT) else null,
-        )
-        val ranges = file.ontoTimeline()
+    /** Keep the chosen line inside its scope, leaving clips outside that scope untouched. */
+    fun keepSpokenRangeOnly(sourceId: String, startMs: Long, endMs: Long, clipId: String? = null) {
+        if (endMs <= startMs) return
+        val targets = _settings.value.analysisTargets(clipId)
+        val kept = targets.filter { it.source.id == sourceId }.flatMap { (_, window) ->
+            window.cutsOnTimeline(listOf(CutRange(startMs - window.sourceStartMs, endMs - window.sourceStartMs)))
+        }
+        if (kept.isEmpty()) return
+        val ranges = buildList {
+            for ((_, window) in targets) {
+                val limit = window.timelineStartMs + window.lengthMs
+                var from = window.timelineStartMs
+                for (line in kept) {
+                    if (line.endMs <= from || line.startMs >= limit) continue
+                    if (line.startMs > from) add(CutRange(from, line.startMs, TranscriptEdits.REASON_TRANSCRIPT))
+                    from = maxOf(from, line.endMs)
+                }
+                if (limit > from) add(CutRange(from, limit, TranscriptEdits.REASON_TRANSCRIPT))
+            }
+        }
         if (ranges.isEmpty()) return
         editTimeline { timeline -> timeline.withoutRanges(ranges) { newId() } }
     }

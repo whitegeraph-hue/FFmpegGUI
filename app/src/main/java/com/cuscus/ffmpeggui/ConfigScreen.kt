@@ -1114,9 +1114,18 @@ fun ConfigScreen(
     }
     // The frame under the playhead becomes a still clip, cut into the sequence right there.
     val freezeName = stringResource(R.string.freeze_frame_name)
-    val freezeHere = ToolbarItem(R.string.tool_freeze, Icons.Rounded.AcUnit, enabled = !isManualMode, family = ToolFamily.PICTURE) {
+    fun freezeHere(clipId: String? = null) = ToolbarItem(R.string.tool_freeze, Icons.Rounded.AcUnit,
+        enabled = !isManualMode && (clipId == null || playingClips.any { it.id == clipId }), family = ToolFamily.PICTURE) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        onFreezeFrame(trimStartMs + playback.playheadMs.longValue, freezeName)
+        val playhead = trimStartMs + playback.playheadMs.longValue
+        val clip = playingClips.firstOrNull { it.id == clipId }
+        val start = clip?.let { visible -> timeline.clips.getOrNull(timeline.indexOf(visible.id))?.let { original ->
+            timeline.startOf(timeline.indexOf(visible.id)) + visible.startMs - original.startMs
+        } }
+        val at = if (clip != null && start != null && clip.lengthMs > 0L) {
+            playhead.takeIf { it in start until (start + clip.lengthMs) } ?: (start + clip.lengthMs / 2)
+        } else playhead
+        onFreezeFrame(at, freezeName)
     }
     val audioWholeItems = listOf(
         addSoundItem,
@@ -1156,7 +1165,7 @@ fun ConfigScreen(
     )
     val wholeItems = if (audioMode) audioWholeItems else listOfNotNull(
         splitHere,
-        freezeHere,
+        freezeHere(),
         // A box over a logo, taken away in the export: near the front of the row,
         // where he can see it without scrolling (it is the newest thing here).
         if (gifMode) null else item(EditorTool.WATERMARK, null),
@@ -1215,7 +1224,7 @@ fun ConfigScreen(
         }
         listOfNotNull(
             item(EditorTool.CLIP_TRIM, clip.id),
-            freezeHere,
+            freezeHere(clip.id),
             // A still picture can slowly zoom or pan over itself.
             if (selectedClipIsStill) item(EditorTool.MOTION, clip.id) else null,
             item(EditorTool.SPEED, clip.id),
@@ -1764,9 +1773,10 @@ fun ConfigScreen(
             scope = when {
                 tool == EditorTool.LAYERS -> layersScope
                 selectedSound != null || selectedText != null || selectedImage != null -> scopeLabel
+                tool in SINGLE_SCOPE_TOOLS -> if (tool in PROJECT_ONLY_TOOLS) stringResource(R.string.scope_whole) else scopeLabel
                 else -> null
             },
-            scopePicker = if (tool == EditorTool.LAYERS || selectedSound != null || selectedText != null || selectedImage != null) {
+            scopePicker = if (tool in SINGLE_SCOPE_TOOLS || selectedSound != null || selectedText != null || selectedImage != null) {
                 null
             } else {
                 scopePicker
@@ -1889,7 +1899,9 @@ fun ConfigScreen(
                 EditorTool.AUDIO_SILENCE -> {
                     // Measured on what plays, against the threshold being set.
                     val threshold = Math.pow(10.0, silenceThresholdDb / 20.0).toFloat()
-                    val ends = silentEnds(playingClips, sources, threshold) { timelineState.waveform(it) }
+                    val scoped = if (scopeClipId == null) playingClips else playingClips.filter { it.id == scopeClipId }
+                    val ends = silentEnds(scoped, sources, threshold) { timelineState.waveform(it) }
+                    val scopedClip = scoped.singleOrNull()?.takeIf { scopeClipId != null }
                     AudioSilenceContent(
                         thresholdDb = silenceThresholdDb,
                         onThreshold = { silenceThresholdDb = it },
@@ -1897,11 +1909,16 @@ fun ConfigScreen(
                         trailMs = ends?.second,
                         onCut = {
                             if (ends != null) {
-                                val end = trimEndMs ?: timeline.durationMs
-                                onTrimWindow(trimStartMs + ends.first, end - ends.second)
+                                if (scopedClip != null) {
+                                    val end = scopedClip.endMs ?: return@AudioSilenceContent
+                                    onTrimClip(scopedClip.id, scopedClip.startMs + ends.first, end - ends.second)
+                                } else if (scopeClipId == null) {
+                                    val end = trimEndMs ?: timeline.durationMs
+                                    onTrimWindow(trimStartMs + ends.first, end - ends.second)
+                                }
                             }
                         },
-                        durationMs = clock.outputDurationMs,
+                        durationMs = if (scopeClipId == null) clock.outputDurationMs else scopedClip?.lengthMs ?: 0L,
                     )
                 }
                 EditorTool.SMART_CUTS -> PauseCutsPanel(smartEdit, scopeClipId)
@@ -2148,10 +2165,6 @@ fun ConfigScreen(
                     enabled = !isManualMode,
                 )
                 EditorTool.WATERMARK -> {
-                    // The same scope as every other tool: the clip he has selected, or
-                    // the whole video when no clip is. Moving between the two moves the
-                    // box, rather than leaving a second one behind.
-                    val moving = scopeEffects.watermark ?: wholeEffects.watermark
                     WatermarkPanel(
                         watermark = scopeEffects.watermark,
                         installs = eraseInstalls,
@@ -2496,7 +2509,12 @@ fun ConfigScreen(
                     onManualCommandChange = onManualCommandChange,
                     onResetManualMode = onResetManualMode,
                 )
-                EditorTool.SUBTITLE -> SubtitleSectionContent(subtitles, onSeekLine = seekToSaid)
+                EditorTool.SUBTITLE -> SubtitleSectionContent(subtitles, onSeekLine = { sourceId, fileMs ->
+                    val clip = selectedClip
+                    if (clip == null) seekToSaid(sourceId, fileMs)
+                    else if (sourceId == clip.sourceId) seekTimeline(timeline.startOf(selectedIndex) +
+                        (fileMs - clip.startMs).coerceIn(0L, clip.lengthMs))
+                }, clip = playingClips.firstOrNull { it.id == scopeClipId }, videoSources = playingClips.map { it.sourceId }.toSet())
                 EditorTool.AUTO_DUB -> com.cuscus.ffmpeggui.dub.AutoDubSectionContent(autoDub)
                 EditorTool.REMUX -> RemuxSectionContent(
                     useStreamCopy = useStreamCopy,
@@ -3578,3 +3596,16 @@ private fun eraseStill(context: android.content.Context, uri: android.net.Uri, a
         frame.recycle()
     }
 }
+
+// These set an output property or run a single pass over the exported result.
+private val PROJECT_ONLY_TOOLS = setOf(
+    EditorTool.CANVAS, EditorTool.COMMAND, EditorTool.REMUX, EditorTool.EXTRACT, EditorTool.GIF,
+    EditorTool.AUDIO_TAGS, EditorTool.AUDIO_COVER, EditorTool.AUDIO_PARTS, EditorTool.AUDIO_PITCH,
+    EditorTool.HDR, EditorTool.STABILIZE, EditorTool.SMART_FOLLOW_CROP,
+)
+
+// A keyframe, a transition to the next clip, a still's motion, and a nested source
+// already have a concrete target, not a whole-video equivalent.
+private val SINGLE_SCOPE_TOOLS = PROJECT_ONLY_TOOLS + setOf(
+    EditorTool.LAYERS, EditorTool.EASING, EditorTool.TRANSITION, EditorTool.MOTION, EditorTool.OPEN_IN,
+)
