@@ -139,6 +139,14 @@ object Ui {
         return true
     }
 
+    /** The system back gesture, as a person does it: closes a panel. */
+    fun back() {
+        ui.executeShellCommand("input keyevent 4").use { pfd ->
+            java.io.FileInputStream(pfd.fileDescriptor).use { it.readBytes() }
+        }
+        Thread.sleep(600)
+    }
+
     /** Clicks [text], swiping the tool strip left a few times to bring it in view. */
     fun clickScrolling(text: String): Boolean {
         // The tool row scrolls both ways: a swipe one way brings the later tools in, the
