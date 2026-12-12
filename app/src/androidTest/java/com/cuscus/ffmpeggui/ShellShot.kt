@@ -127,6 +127,13 @@ object Ui {
         return out
     }
 
+    fun previewClockMs(): Long? {
+        val clock = Regex("(?<![0-9])([0-9]{2}):([0-9]{2})\\.([0-9])(?![0-9])")
+        return all().flatMap { node -> clock.findAll(node.text?.toString().orEmpty()).toList() }
+            .map { match -> (match.groupValues[1].toLong() * 60L + match.groupValues[2].toLong()) * 1000L + match.groupValues[3].toLong() * 100L }
+            .firstOrNull { it < 8000L }
+    }
+
     fun waitFor(text: String, timeoutMs: Long): Boolean {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {
