@@ -6,6 +6,7 @@ import com.cuscus.ffmpeggui.core.engine.MediaProbe
 import com.cuscus.ffmpeggui.core.erase.FillPath
 import com.cuscus.ffmpeggui.core.erase.FillPlan
 import com.cuscus.ffmpeggui.core.erase.FillSupport
+import com.cuscus.ffmpeggui.core.model.ClipErase
 import com.cuscus.ffmpeggui.core.model.Effects
 import com.cuscus.ffmpeggui.core.model.Watermark
 import com.cuscus.ffmpeggui.core.model.WatermarkMask
@@ -128,6 +129,57 @@ class WatermarkAiFill(
         // Nothing is written into the file about the model: the fill path carries no AI
         // mark at all, and nothing here can fail over one.
         onNote("AI fill applied")
+        Filled(plan, speedFallback = speed && method == WatermarkMethod.AI_STILL)
+    }
+
+    /**
+     * The painted mask filled in by the model, for [timeline]'s clips: the region he painted on a
+     * frame of the clip and nothing else, on that clip alone ([onlyClip]) or on the whole video.
+     * The file is replaced by the filled one.
+     */
+    suspend fun fillMask(
+        path: String,
+        erase: ClipErase,
+        timeline: Timeline,
+        whole: Effects = Effects(),
+        trimStartMs: Long = 0L,
+        /** The clip the paint belongs to, when it belongs to one: nothing else is filled. */
+        onlyClip: String? = null,
+        onNote: (String) -> Unit = {},
+        onProgress: (done: Int, total: Int, path: FillPath?) -> Unit = { _, _, _ -> },
+    ): Filled? = withContext(Dispatchers.IO) {
+        val file = File(path)
+        val uri = Uri.fromFile(file).toString()
+        val info = probe.describe(uri) ?: return@withContext null
+        val fps = info.frameRate.takeIf { it > 0f }?.toDouble() ?: DEFAULT_FPS
+        // What he painted, read at the file's own size: the same patch a box makes, made of the
+        // paint instead of a rectangle, so every frame is that square and nothing else.
+        val patch = eraser.patchForMask(erase.mask, info.width, info.height) ?: return@withContext null
+        val speed = FillSupport.speedChanges(timeline, whole)
+        val frames = timeline.clips.associate { it.id to FillPlan.frames(it.lengthMs, fps) }
+        val method = if (erase.method == WatermarkMethod.AI_BEST) WatermarkMethod.AI_BEST else WatermarkMethod.AI_FAST
+        val plan = FillPlan.of(timeline, method, frames, emptyMap(), onlyClip = onlyClip)
+        onNote(plan.words)
+        val variant = if (method == WatermarkMethod.AI_BEST) EraseVariant.PRECISE else EraseVariant.FAST
+        val filled = File(file.parentFile, "${file.nameWithoutExtension}-erased.${file.extension}")
+        filled.delete()
+        val result = frameFill.fill(
+            sourceUri = uri,
+            output = filled,
+            fps = fps,
+            plan = plan,
+            crop = patch.crop,
+            onProgress = { done, total, slot -> onProgress(done, total, slot?.fill?.path) },
+        ) { picture -> eraser.fillPatch(variant, picture, patch) }
+        if (result !is ExecutionResult.Success) {
+            filled.delete()
+            throw NotFilled()
+        }
+        if (!filled.renameTo(file)) {
+            filled.copyTo(file, overwrite = true)
+            filled.delete()
+        }
+        onNote("painted fill applied")
         Filled(plan, speedFallback = speed && method == WatermarkMethod.AI_STILL)
     }
 
