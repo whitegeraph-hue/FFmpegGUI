@@ -565,10 +565,11 @@ internal fun MagicEraseClipPanel(
                     )
                 }
             }
-            if (scope == WatermarkScope.CLIP && clipLabel != null) {
-                Text(clipLabel, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-            } else if (scope == WatermarkScope.WHOLE) {
-                PanelHint(stringResource(R.string.watermark_scope_whole_note))
+            when {
+                scope == WatermarkScope.CLIP && clipLabel != null ->
+                    PanelHint(stringResource(R.string.erase_scope_clip, clipLabel))
+                scope == WatermarkScope.CLIP -> PanelHint(stringResource(R.string.erase_scope_pick_clip))
+                else -> PanelHint(stringResource(R.string.watermark_scope_whole_note))
             }
         }
 

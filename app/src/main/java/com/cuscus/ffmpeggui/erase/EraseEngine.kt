@@ -377,7 +377,8 @@ class EraseEngine(
      * [patch] (the model's square, cut out of the frame) with its erased part
      * filled in, changed where it stands: the same fill a still gets, on a
      * picture a fifth of the size, so a whole frame is never read or written.
-     */    suspend fun fillPatch(variant: EraseVariant, patch: Bitmap, plan: Patch): Bitmap =
+     */
+    suspend fun fillPatch(variant: EraseVariant, patch: Bitmap, plan: Patch): Bitmap =
         withContext(Dispatchers.Default) {
             val n = InpaintArea.SIDE
             if (patch.width != n || patch.height != n) throw Unreadable()
