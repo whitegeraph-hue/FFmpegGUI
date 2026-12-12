@@ -59,41 +59,32 @@ class WatermarkScopeScreenshotTest {
                 shot("watermark-after-format-pick")
                 Ui.dump()
                 assertTrue("editor never showed 'Scenes'", Ui.waitFor("Scenes", 90_000))
-                // The tool: the scope card is the first thing in it, before a box
-                // exists, because where it applies is the first thing to settle.
-                assertTrue("watermark tool not clickable", Ui.clickScrolling("Remove watermark"))
-                assertTrue("scope control missing", Ui.waitFor("Where it applies", 20_000))
-                shot("watermark-scope-whole-video")
-                // A box has to exist before either scope means anything.
-                assertTrue("could not put a box on the video", Ui.click("Put a box over the logo"))
-                Thread.sleep(1_200)
-                // A clip has to be selected before "This clip" can mean anything. The sheet
-                // stays open: a tap on the timeline's clip node selects it without closing it,
-                // which is also the flow a person uses, and it keeps the tool row out of this.
-                Thread.sleep(600)
-                // The timeline's own nodes: one for each clip, and a tap on one selects it,
-                // which is what a timeline that can be read (and used) has to do.
-                // The editor shows "Scenes" before it has read the file: the clip node comes
-                // after that, and on a cold start it can take longer than 15 s.
+                // The timeline's own nodes, read before any tool's panel is open: a tool's sheet
+                // sits over the timeline and takes its nodes out of the tree, so this has to
+                // happen first. One node for each clip, and a tap on one selects it, which is
+                // what a timeline that can be read (and used) has to do.
                 assertTrue("the timeline shows no node for its clip", Ui.waitFor("Clip 1 of", 60_000))
                 Ui.dump()
                 Ui.describe("Clip 1 of")
                 assertTrue("could not tap the clip's node", Ui.tap("Clip 1 of"))
                 Thread.sleep(1_500)
                 Ui.describe("Clip 1 of")
-                // The node's own "selected" flag is logged above but not asserted: on this
-                // emulator it does not refresh in the accessibility tree after the tap, and
-                // whether the editor took the selection or Compose kept quiet is still open.
-                // What is asserted here is what the change is for: a clip is a node of its own,
-                // it says which clip it is, and it can be pointed at.
                 val selectedNow = Ui.selected("Clip 1 of")
                 Log.i("CI-A11Y", "clip node selected flag after the tap: $selectedNow")
-                assertTrue("the tap did not leave the clip selected in the accessibility tree", selectedNow == true)
                 shot("timeline-clip-node")
-                // The clip was picked by its own node above; the blind tap on the file's name
-                // that used to do it is gone (it could just as easily clear the selection).
-                Thread.sleep(900)
+                assertTrue("the tap did not leave the clip selected in the accessibility tree", selectedNow == true)
+                // The tool: the scope card is the first thing in it, before a box exists,
+                // because where it applies is the first thing to settle. With a clip selected
+                // the editor starts on that clip.
+                assertTrue("watermark tool not clickable", Ui.clickScrolling("Remove watermark"))
+                assertTrue("scope control missing", Ui.waitFor("Where it applies", 20_000))
                 shot("watermark-scope-clip-selected")
+                // A box has to exist before either scope means anything.
+                assertTrue("could not put a box on the video", Ui.click("Put a box over the logo"))
+                Thread.sleep(1_200)
+                assertTrue("could not switch to the whole video", Ui.click("Whole video"))
+                Thread.sleep(1_200)
+                shot("watermark-scope-whole-video")
                 assertTrue("could not switch to this clip", Ui.click("This clip"))
                 Thread.sleep(1_600)
                 shot("watermark-scope-one-clip")
