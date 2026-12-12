@@ -29,7 +29,8 @@ object ModelInstalls {
     fun eraser(context: Context, variant: EraseVariant, store: SpeechModelStore): ModelInstallUi {
         val model = EraseModel.of(variant)
         val appContext = context.applicationContext
-        val installer = ModelInstaller(appContext)
+        val folderOnDisk = File(appContext.filesDir, "model-download/" + model.folder.replace('/', '-'))
+        val installer = ModelInstaller(appContext, folderOnDisk)
         return ModelInstallUi(
             title = appContext.getString(R.string.work_model_erase_title, model.name),
             sizeText = Formatter.formatShortFileSize(appContext, model.installedBytes),
@@ -38,7 +39,7 @@ object ModelInstalls {
                 installer.start(
                     downloads = model.downloads.map { it.file to it.url },
                     shape = ModelInstaller.Shape.FILES,
-                    temp = File(appContext.filesDir, "model-download/" + model.folder.replace('/', '-')),
+                    temp = folderOnDisk,
                     expectedBytes = model.installedBytes,
                     store = store.state,
                     stopStore = store::stop,
@@ -96,14 +97,15 @@ object ModelInstalls {
         importFiles: (List<android.net.Uri>) -> Unit,
     ): ModelInstallUi {
         val app = context.applicationContext
-        val installer = ModelInstaller(app)
+        val folderOnDisk = File(app.filesDir, "model-download/" + folder.replace('/', '-'))
+        val installer = ModelInstaller(app, folderOnDisk)
         return ModelInstallUi(
             title = title,
             sizeText = bytes?.let { Formatter.formatShortFileSize(app, it) } ?: app.getString(R.string.model_install_size_unknown),
             state = installer.state,
             onStart = {
                 installer.start(downloads, ModelInstaller.Shape.FILES,
-                    File(app.filesDir, "model-download/" + folder.replace('/', '-')), bytes, state, stopStore = stopStore, install = importFiles)
+                    folderOnDisk, bytes, state, stopStore = stopStore, install = importFiles)
             },
             onCancel = installer::stop,
             partBytes = installer.partBytes,
@@ -115,7 +117,8 @@ object ModelInstalls {
     /** The dubbing voice, one archive, into [store] (the editor's own). */
     fun dub(context: Context, store: DubModelStore): ModelInstallUi {
         val appContext = context.applicationContext
-        val installer = ModelInstaller(appContext)
+        val folderOnDisk = File(appContext.filesDir, "model-download/kokoro")
+        val installer = ModelInstaller(appContext, folderOnDisk)
         return ModelInstallUi(
             title = appContext.getString(R.string.work_model_dub_title, DubModel.NAME),
             sizeText = Formatter.formatShortFileSize(appContext, DubModel.ARCHIVE_BYTES),
@@ -124,7 +127,7 @@ object ModelInstalls {
                 installer.start(
                     downloads = listOf(DubModel.ARCHIVE_NAME to DubModel.ARCHIVE_URL),
                     shape = ModelInstaller.Shape.ARCHIVE,
-                    temp = File(appContext.filesDir, "model-download/kokoro"),
+                    temp = folderOnDisk,
                     expectedBytes = DubModel.ARCHIVE_BYTES,
                     store = store.state,
                     stopStore = store::stop,

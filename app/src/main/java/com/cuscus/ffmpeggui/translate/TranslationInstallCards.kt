@@ -54,6 +54,9 @@ class TranslationInstallCards(context: Context, private val store: TranslationMo
                 }
             },
             onCancel = card.onCancel,
+            partBytes = card.partBytes,
+            note = card.note,
+            onDeletePart = card.onDeletePart,
         )
     }
 }

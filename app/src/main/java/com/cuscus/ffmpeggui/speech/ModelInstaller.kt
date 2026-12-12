@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.text.format.Formatter
 import android.util.Log
+import com.cuscus.ffmpeggui.R
 import com.cuscus.ffmpeggui.core.model.InstallBytes
 import com.cuscus.ffmpeggui.core.model.ModelInstall
 import kotlinx.coroutines.CancellationException
@@ -44,7 +45,7 @@ import java.io.File
  * handed when Stop arrives, so it is told to stop and given a moment to finish
  * before anything is touched. A model is either installed whole or not at all.
  */
-class ModelInstaller(context: Context) {
+class ModelInstaller(context: Context, pendingFolder: File? = null) {
 
     private val appContext = context.applicationContext
 
@@ -72,7 +73,7 @@ class ModelInstaller(context: Context) {
     /** Where it has got, or null when nothing has been started. */
     val state: StateFlow<ModelInstall?> = _state.asStateFlow()
 
-    private val _partBytes = MutableStateFlow(0L)
+    private val _partBytes = MutableStateFlow(pendingFolder?.let(::bytesIn) ?: 0L)
 
     private val _note = MutableStateFlow<String?>(null)
 
@@ -87,7 +88,7 @@ class ModelInstaller(context: Context) {
     val partBytes: StateFlow<Long> = _partBytes.asStateFlow()
 
     /** Where the last job was downloading, so what it left can be cleared on request. */
-    private var lastTemp: File? = null
+    private var lastTemp: File? = pendingFolder
 
     /** True while a model is coming down, being installed, or being cleaned up after. */
     val running: Boolean get() = busy.get()
@@ -139,8 +140,8 @@ class ModelInstaller(context: Context) {
                         ModelFetcher.fetch(url, target, onResume = { from, restarted ->
                             _note.value = when {
                                 from <= 0L -> null
-                                restarted -> RESTARTED
-                                else -> "Resuming from " + Formatter.formatShortFileSize(appContext, from)
+                                restarted -> appContext.getString(R.string.model_install_restarting)
+                                else -> appContext.getString(R.string.model_install_resuming, Formatter.formatShortFileSize(appContext, from))
                             }
                         }) { done, total ->
                             // Counted across the whole job: the second file does not start again at nothing.
@@ -200,10 +201,11 @@ class ModelInstaller(context: Context) {
                         }
                     }
                     _partBytes.value = bytesIn(temp)
-                    // Last of all, so a download asked for now waits for this one to be gone.
-                    busy.set(false)
                 }
             }
+        }.also { runningJob ->
+            // Also releases the gate if Stop cancels before the coroutine starts.
+            runningJob.invokeOnCompletion { busy.set(false) }
         }
     }
 
@@ -294,9 +296,6 @@ class ModelInstaller(context: Context) {
 
     companion object {
         private const val TAG = "ModelInstaller"
-
-        /** Said when a part is there but the server will not carry on from it. */
-        private const val RESTARTED = "Starting again, the server would not continue"
 
         /** How long a store is given to start before the card says it did not. */
         private const val START_MS = 4_000L

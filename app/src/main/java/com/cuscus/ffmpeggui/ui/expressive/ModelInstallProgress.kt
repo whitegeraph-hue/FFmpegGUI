@@ -175,7 +175,7 @@ fun ModelInstallProgress(ui: ModelInstallUi, enabled: Boolean = true, modifier: 
         if (!running && part > 0 && ui.onDeletePart != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = Formatter.formatShortFileSize(context, part),
+                    text = stringResource(R.string.model_install_partial_waiting, Formatter.formatShortFileSize(context, part)),
                     style = MaterialTheme.typography.labelMedium,
                     color = scheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),

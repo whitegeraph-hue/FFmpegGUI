@@ -308,6 +308,9 @@
     <string name="model_install_size_unknown">size unknown</string>
     <string name="model_install_bytes">%1$s of %2$s</string>
     <string name="model_install_left">about %1$s left</string>
+    <string name="model_install_resuming">Resuming from %1$s</string>
+    <string name="model_install_restarting">Starting again, the server would not continue</string>
+    <string name="model_install_partial_waiting">%1$s saved for the next download</string>
     <string name="erase_scope_pick_clip">Select a clip on the timeline to erase on that one only.</string>
     <string name="erase_scope_clip">Only %1$s. The rest of the video keeps its picture.</string>
     <string name="dub_scope_clip">Only %1$s. The rest of the video keeps its own voice.</string>
