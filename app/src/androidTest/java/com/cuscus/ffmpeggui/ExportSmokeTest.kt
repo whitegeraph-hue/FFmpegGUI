@@ -150,8 +150,9 @@ class ExportSmokeTest {
             val conditions = listOf(1, 2, 3, 4, 8).map { Triple(it, true, false) } +
                 listOf(8, 4, 3, 2, 1).map { Triple(it, false, false) } + listOf(Triple(4, true, true), Triple(4, false, true))
             var testPitchAndEffects = 0
-            for ((count, prewarm, splitInPlace) in conditions + Triple(4, true, false)) {
-                val pitchFx = testPitchAndEffects++ == conditions.size
+            for ((count, prewarm, splitInPlace) in conditions + listOf(Triple(4, true, false), Triple(6, true, false), Triple(8, true, false))) {
+                val pitchFx = testPitchAndEffects++ >= conditions.size
+                val oneSecond = pitchFx && count in listOf(6, 8)
                 val finishes = java.util.concurrent.CountDownLatch(1)
                 val failure = java.util.concurrent.atomic.AtomicReference<Throwable>()
                 main.post {
@@ -217,10 +218,11 @@ class ExportSmokeTest {
                                 decodeOffsetFrames += frameCount
                             }
                         })
-                        val duration = 8000L
+                        val duration = if (oneSecond) count * 1000L else 8000L
                         val spans = (0 until count).map { i ->
-                            com.cuscus.ffmpeggui.preview.PreviewClip(url, i * duration / count, (i + 1) * duration / count, duration)
+                            com.cuscus.ffmpeggui.preview.PreviewClip(url, i * duration / count, (i + 1) * duration / count, 8000L)
                         }
+                        val playWindowMs = if (oneSecond) duration - 400L else 7600L
                         val levels = List(count) { com.cuscus.ffmpeggui.preview.ClipLevels() }
                         fun setSplitSequence() {
                             preview.setSequence(spans, levels)
@@ -278,7 +280,7 @@ class ExportSmokeTest {
                                         ticksNs[segment] += System.nanoTime() - ts
                                         if (preview.videoPlayer.playbackState == androidx.media3.common.Player.STATE_BUFFERING) buffered[segment]++
                                     }
-                                    if (error != null || (started != 0L && now - started >= 7600L) || now - created >= 16000L) {
+                                    if (error != null || (started != 0L && now - started >= playWindowMs) || now - created >= 16000L) {
                                         val wall = now - if (started > 0L) started else created
                                         val perClipUs = samples.indices.map { i -> if (samples[i] == 0L) 0 else ticksNs[i] / samples[i] / 1000L }
                                         val scheduled = frames.get() - baseline
@@ -287,7 +289,14 @@ class ExportSmokeTest {
                                         val dropped = (counters?.droppedBufferCount ?: 0) - droppedBaseline
                                         val offsetUs = counters?.totalVideoFrameProcessingOffsetUs ?: decodeOffsetUs
                                         val offsetFrames = counters?.videoFrameProcessingOffsetCount ?: decodeOffsetFrames
-                                        android.util.Log.i("CI-A11Y", "PREVIEW clips=$count prewarm=$prewarm inplace=$splitInPlace fps=25 prepareMs=${if (started == 0L) -1L else started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$scheduled rendered=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()} decoderInitMs=$decoderInitMs offsetUs=$offsetUs offsetFrames=$offsetFrames seeks=$seeks rateChanges=$rateChanges underruns=${audioUnderruns.size} underrunGapMs=$audioUnderruns unexplainedJumps=$unexplainedJumps audioInputs=$audioInputs pitchFx=$pitchFx effectivePitch=${player.playbackParameters.pitch} states=$states error=$error")
+                                        android.util.Log.i("CI-A11Y", "PREVIEW clips=$count itemMs=${duration/count} prewarm=$prewarm inplace=$splitInPlace fps=25 prepareMs=${if (started == 0L) -1L else started - created} wallMs=$wall due=${wall * 25 / 1000} scheduled=$scheduled rendered=$rendered dropped=$dropped outputMs=${snapshot.outputMs} lagMs=${wall - snapshot.outputMs} samples=${samples.toList()} tickUs=$perClipUs bufferingTicks=${buffered.toList()} decoderInitMs=$decoderInitMs offsetUs=$offsetUs offsetFrames=$offsetFrames seeks=$seeks rateChanges=$rateChanges underruns=${audioUnderruns.size} underrunGapMs=$audioUnderruns unexplainedJumps=$unexplainedJumps audioInputs=$audioInputs pitchFx=$pitchFx effectivePitch=${player.playbackParameters.pitch} states=$states error=$error")
+                                        if (oneSecond) {
+                                            check(error == null && scheduled > 50 && snapshot.segment >= 2 &&
+                                                unexplainedJumps == 0 && audioInputs > 0 && audioUnderruns.isEmpty() &&
+                                                player.playbackParameters.pitch > 1.1f) {
+                                                "1-second clips failed: count=$count frames=$scheduled segment=${snapshot.segment} underruns=$audioUnderruns jumps=$unexplainedJumps error=$error"
+                                            }
+                                        }
                                         if (!splitInPlace && count in 3..4) {
                                             check(error == null && scheduled > 50 && snapshot.outputMs >= 3500 && unexplainedJumps == 0 && audioInputs > 0 &&
                                                 (!pitchFx || player.playbackParameters.pitch > 1.1f)) {
