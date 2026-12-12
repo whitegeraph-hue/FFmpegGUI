@@ -31,7 +31,10 @@ class GlyphMaskTest {
             val pixels = IntArray(width * height)
             for (y in 0 until height) {
                 for (x in 0 until width) {
-                    val scene = ((x + f * shift) * 200 / width + (y * 3) % 40 + 30).coerceIn(0, 255)
+                    // A ramp sliding sideways, wrapping rather than clipping: a scene where every
+                    // pixel really does change from frame to frame, so nothing stands still by
+                    // accident (a clipped highlight would, and it would read as a mark).
+                    val scene = (((x + f * shift) * 200 / width) % 200) + (y * 3) % 40
                     val value = if (mark != null && mark.holds(x, y)) {
                         (scene * (1.0 - alpha) + 255 * alpha).roundToInt().coerceIn(0, 255)
                     } else {
